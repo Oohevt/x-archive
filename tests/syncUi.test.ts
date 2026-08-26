@@ -6,6 +6,8 @@ import {
   getCategorySyncState,
   isCategorySyncRunning,
   formatUnavailableNote,
+  shouldAutoSync,
+  AUTO_SYNC_COOLDOWN_MS,
 } from "../src/hooks/syncPresentation";
 import type { SyncState } from "../src/shared/types";
 
@@ -103,5 +105,32 @@ describe("createCategorySyncRequest", () => {
   it("书签与点赞首次同步走全量", () => {
     expect(createCategorySyncRequest("bookmark", 0).full).toBe(true);
     expect(createCategorySyncRequest("like", 0).full).toBe(true);
+  });
+});
+
+describe("shouldAutoSync", () => {
+  const NOW = 1_800_000_000_000;
+
+  it("从未同步过时应当自动同步", () => {
+    expect(shouldAutoSync([null, undefined, 0], NOW)).toBe(true);
+  });
+
+  it("冷却期内跳过，反复开关页面不该把配额打光", () => {
+    expect(shouldAutoSync([NOW - 60_000], NOW)).toBe(false);
+  });
+
+  it("超过冷却时间后恢复自动同步", () => {
+    expect(shouldAutoSync([NOW - AUTO_SYNC_COOLDOWN_MS - 1], NOW)).toBe(true);
+  });
+
+  it("取三个分类里最近的一次，任一刚同步过就跳过", () => {
+    // 只要有一个分类刚跑完，说明用户刚来过，其余分类也不必立刻再跑。
+    expect(
+      shouldAutoSync([NOW - 10 * 60_000, NOW - 1_000, null], NOW),
+    ).toBe(false);
+  });
+
+  it("边界值按已达冷却处理，不额外多等一轮", () => {
+    expect(shouldAutoSync([NOW - AUTO_SYNC_COOLDOWN_MS], NOW)).toBe(true);
   });
 });

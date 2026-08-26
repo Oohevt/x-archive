@@ -4,6 +4,7 @@ import type {
 } from "../shared/messages";
 import {
   beginAuthentication,
+  beginBackgroundAuthentication,
   captureRequestHeaders,
   clearAuthentication,
   configureSessionStorage,
@@ -20,6 +21,7 @@ import {
 const REQUEST_TYPES = new Set<ExtensionRequest["type"]>([
   "auth:get-status",
   "auth:begin",
+  "auth:auto-connect",
   "auth:clear",
   "sync:start",
   "sync:get-state",
@@ -73,6 +75,8 @@ async function handleRequest(
       case "auth:begin":
         await beginAuthentication();
         return { ok: true, data: undefined };
+      case "auth:auto-connect":
+        return { ok: true, data: await beginBackgroundAuthentication() };
       case "auth:clear":
         await clearAuthentication();
         return { ok: true, data: undefined };

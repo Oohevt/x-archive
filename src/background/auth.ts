@@ -204,6 +204,42 @@ export async function beginAuthentication(): Promise<void> {
   await chrome.tabs.create({ url: X_CONNECT_URL, active: true });
 }
 
+/** 后台连接的等待上限。超时多半是当前浏览器没有登录 x.com。 */
+const AUTO_CONNECT_TIMEOUT_MS = 12_000;
+const AUTO_CONNECT_POLL_MS = 400;
+
+/**
+ * 打开归档页时静默重连，省掉每次都要手点"连接 X"。
+ *
+ * 与 beginAuthentication 的区别是标签页放在后台且用完即关：认证头是靠
+ * 观察 x.com 自己发出的 GraphQL 请求捕获的，这一步无法省略，但没有理由
+ * 把用户从归档页拽到 x.com 去。
+ *
+ * 捕获失败不报错，只返回 false —— 最常见的原因是当前浏览器没有登录
+ * x.com，那属于正常情况，应当安静地退回手动连接。
+ */
+export async function beginBackgroundAuthentication(): Promise<boolean> {
+  if (await getAuthSession()) return true;
+
+  profileRefresh = null;
+  profileRefreshCsrf = null;
+  lastProfileRefreshAt = 0;
+
+  const tab = await chrome.tabs.create({ url: X_CONNECT_URL, active: false });
+  try {
+    const deadline = Date.now() + AUTO_CONNECT_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, AUTO_CONNECT_POLL_MS));
+      if (await getAuthSession()) return true;
+    }
+    return false;
+  } finally {
+    if (tab.id !== undefined) {
+      await chrome.tabs.remove(tab.id).catch(() => undefined);
+    }
+  }
+}
+
 export async function clearAuthentication(): Promise<void> {
   profileRefresh = null;
   profileRefreshCsrf = null;

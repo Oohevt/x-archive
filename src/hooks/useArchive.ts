@@ -42,6 +42,7 @@ import {
   formatCategorySyncProgress,
   formatUnavailableNote,
   getCategorySyncState,
+  shouldAutoSync,
   isCategorySyncRunning,
 } from "./syncPresentation";
 
@@ -50,6 +51,12 @@ const EMPTY_COUNTS: CategoryCounts = {
   like: 0,
   following: 0,
 };
+
+const ALL_SYNC_CATEGORIES: readonly ArchiveCategory[] = [
+  "like",
+  "bookmark",
+  "following",
+];
 
 const PAGE_SIZE = 100;
 const PORT_HEARTBEAT_MS = 22_000;
@@ -153,6 +160,8 @@ export function useArchive(): ArchiveController {
   const viewModeBeforePreviewRef = useRef<ViewMode | null>(null);
   /** 供筛选入口读取当前条件，避免把 filters 塞进每个 useCallback 的依赖。 */
   const filtersRef = useRef<ArchiveFilters>({});
+  /** 自动连接与自动同步每次打开页面只尝试一次，不随焦点变化重复触发。 */
+  const autoStartedRef = useRef(false);
 
   const storedProfile = useLiveQuery<
     AccountProfile | null,
@@ -591,6 +600,56 @@ export function useArchive(): ArchiveController {
       setIsConnecting(false);
     }
   }, [isExtension, refreshAuth]);
+
+  /*
+   * 打开归档页时自动连接并同步，省掉每次两次点击。
+   *
+   * 三道约束：
+   * 1. 每次打开只跑一次。刷新连接状态还挂在 focus 与 visibilitychange 上，
+   *    不加这道会变成切一次标签页就同步一次。
+   * 2. 距上次同步不足冷却时间就跳过。反复开关页面不该把 X 的配额打光。
+   * 3. 后台连接失败不报错，安静退回手动——最常见的原因是当前浏览器没有
+   *    登录 x.com，那不是错误。
+   */
+  const autoStart = useCallback(async () => {
+    if (!isExtension || autoStartedRef.current) return;
+    autoStartedRef.current = true;
+
+    let status = await sendExtensionMessage<AuthStatusResponse>({
+      type: "auth:get-status",
+    });
+    if (status.ok && !status.data.connected) {
+      const connected = await sendExtensionMessage<boolean>({
+        type: "auth:auto-connect",
+      });
+      if (!connected.ok || !connected.data) return;
+      status = await sendExtensionMessage<AuthStatusResponse>({
+        type: "auth:get-status",
+      });
+    }
+    if (!status.ok || !status.data.connected) return;
+    setAuthStatus(status.data);
+
+    const states = await Promise.all(
+      ALL_SYNC_CATEGORIES.map((item) =>
+        sendExtensionMessage<SyncState | null>({
+          type: "sync:get-state",
+          category: item,
+        }),
+      ),
+    );
+    const lastSyncedAt = states.map((response) =>
+      response.ok ? response.data?.lastSyncedAt : 0,
+    );
+    if (!shouldAutoSync(lastSyncedAt)) return;
+
+    // 不带 category：自动同步覆盖三个分类，而手动按钮只同步当前分类。
+    await sendExtensionMessage<SyncStartResponse>({ type: "sync:start" });
+  }, [isExtension]);
+
+  useEffect(() => {
+    void autoStart();
+  }, [autoStart]);
 
   const sync = useCallback(async () => {
     if (!isExtension || !connected || isRequestingSync) return;

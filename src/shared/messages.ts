@@ -7,6 +7,8 @@ import type {
 export type ExtensionRequest =
   | { type: "auth:get-status" }
   | { type: "auth:begin" }
+  /** 后台静默连接：标签页不抢焦点且用完即关，失败时安静退回手动连接。 */
+  | { type: "auth:auto-connect" }
   | { type: "auth:clear" }
   | { type: "sync:start"; category?: ArchiveCategory; full?: boolean }
   | { type: "sync:get-state"; category: ArchiveCategory }

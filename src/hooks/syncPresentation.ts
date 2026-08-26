@@ -47,3 +47,21 @@ export function formatUnavailableNote(state: SyncState | null): string | null {
     ? `${skipped.toLocaleString("zh-CN")} 条已注销或停用，无法归档`
     : null;
 }
+
+/** 自动同步的冷却时间。反复开关归档页不该把 X 的配额打光。 */
+export const AUTO_SYNC_COOLDOWN_MS = 5 * 60 * 1_000;
+
+/**
+ * 打开归档页时是否值得自动同步一次。取三个分类里最近的一次完成时间——
+ * 只要有任一分类刚同步过，就说明用户刚来过，没必要再跑。
+ */
+export function shouldAutoSync(
+  lastSyncedAtByCategory: ReadonlyArray<number | null | undefined>,
+  now = Date.now(),
+): boolean {
+  const latest = lastSyncedAtByCategory.reduce<number>(
+    (highest, value) => Math.max(highest, value ?? 0),
+    0,
+  );
+  return now - latest >= AUTO_SYNC_COOLDOWN_MS;
+}
