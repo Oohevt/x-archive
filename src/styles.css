@@ -1713,6 +1713,7 @@ a:focus-visible {
 
 /* 时间范围筛选。生效时高亮，让"结果为什么变少了"一眼可见。 */
 .range-filter {
+  position: relative;
   display: inline-flex;
   min-height: 44px;
   align-items: center;
@@ -1733,6 +1734,8 @@ a:focus-visible {
 
 .range-filter:focus-within {
   border-color: var(--accent-hover);
+  outline: 2px solid color-mix(in oklab, var(--accent-hover) 45%, transparent);
+  outline-offset: 1px;
 }
 
 .range-filter.is-active {
@@ -1742,19 +1745,41 @@ a:focus-visible {
 
 .range-filter__label {
   white-space: nowrap;
+  color: var(--text-tertiary);
 }
 
-.range-filter select {
-  border: 0;
-  background: transparent;
+.range-filter.is-active .range-filter__label {
   color: inherit;
-  font: inherit;
-  cursor: inherit;
-  outline: none;
-  padding: 0;
 }
 
-.range-filter select option {
+.range-filter__value {
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+/*
+ * select 铺满整个控件，让点击热区等于视觉边界。
+ *
+ * 用透明配色而非 opacity: 0：后者会被部分读屏与自动化工具判定为不可见，
+ * 而这是唯一的可聚焦控件。透明配色下元素在任何定义上都仍然可见，只是
+ * 不绘制内容；展开后的选项由浏览器绘制，不受影响。
+ */
+.range-filter__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: transparent;
+  background: transparent;
+  appearance: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.range-filter__input option {
   color: initial;
 }
 
