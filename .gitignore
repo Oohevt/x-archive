@@ -1,0 +1,10 @@
+node_modules
+dist
+.DS_Store
+coverage
+*.log
+*.tsbuildinfo
+*.zip
+
+# 个人归档数据，勿入版本库
+Twillot点赞迁移/

@@ -1,0 +1,440 @@
+import Dexie from "dexie";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  XArchiveDB,
+  archiveDb,
+  clearOwnerData,
+  commitSyncPage,
+  getActiveProfile,
+  getCategoryCounts,
+  getCategoryItems,
+  getSyncState,
+  putSyncState,
+  seedDemoData,
+  setActiveProfile,
+  upsertPosts,
+  upsertUsers,
+} from "../src/data/db";
+import type {
+  ArchivedPost,
+  ArchivedUser,
+  SyncState,
+} from "../src/shared/types";
+
+function post(
+  ownerId: string,
+  category: "bookmark" | "like",
+  tweetId: string,
+  sortIndex: string,
+  text = `post-${tweetId}`,
+  createdAt = 1_700_000_000_000,
+): ArchivedPost {
+  return {
+    id: `${ownerId}:${category}:${tweetId}`,
+    ownerId,
+    category,
+    tweetId,
+    sortIndex,
+    authorId: `author-${tweetId}`,
+    authorName: "Test Author",
+    authorHandle: "testauthor",
+    authorAvatarUrl: "https://example.com/avatar.png",
+    authorVerified: false,
+    text,
+    createdAt,
+    archivedAt: 1_700_000_001_000,
+    media: [],
+    metrics: { replies: 1, reposts: 2, likes: 3, views: 4 },
+  };
+}
+
+function user(
+  ownerId: string,
+  userId: string,
+  sortIndex: string,
+  name = `user-${userId}`,
+): ArchivedUser {
+  return {
+    id: `${ownerId}:following:${userId}`,
+    ownerId,
+    category: "following",
+    userId,
+    sortIndex,
+    name,
+    handle: `handle${userId}`,
+    avatarUrl: "https://example.com/user.png",
+    bio: "Test profile",
+    createdAt: 1_600_000_000_000,
+    archivedAt: 1_700_000_000_000,
+    followersCount: 10,
+    followingCount: 20,
+    postsCount: 30,
+    likesCount: 40,
+    verified: false,
+    protected: false,
+  };
+}
+
+beforeEach(async () => {
+  archiveDb.close();
+  await archiveDb.delete();
+  await archiveDb.open();
+});
+
+afterAll(async () => {
+  archiveDb.close();
+  await archiveDb.delete();
+});
+
+describe("XArchiveDB", () => {
+  it("isolates records by owner and category", async () => {
+    const ownerAPost = post("owner-a", "bookmark", "1", "0003");
+    const ownerBPost = post("owner-b", "bookmark", "1", "0001");
+    const ownerAUser = user("owner-a", "10", "0004");
+    const ownerBUser = user("owner-b", "10", "0005");
+    // Deliberately provide colliding caller ids. The storage boundary must
+    // derive account-scoped ids instead of allowing one account to overwrite
+    // another account's record.
+    ownerAPost.id = "1";
+    ownerBPost.id = "1";
+    ownerAUser.id = "10";
+    ownerBUser.id = "10";
+
+    await upsertPosts([
+      ownerAPost,
+      post("owner-a", "like", "2", "0002"),
+      ownerBPost,
+    ]);
+    await upsertUsers([ownerAUser, ownerBUser]);
+
+    const ownerABookmarks = await getCategoryItems("owner-a", "bookmark");
+    const ownerALikes = await getCategoryItems("owner-a", "like");
+    const ownerAFollowing = await getCategoryItems("owner-a", "following");
+
+    expect(ownerABookmarks.map((item) => item.id)).toEqual([
+      "owner-a:bookmark:1",
+    ]);
+    expect(ownerALikes.map((item) => item.id)).toEqual(["owner-a:like:2"]);
+    expect(ownerAFollowing.map((item) => item.id)).toEqual([
+      "owner-a:following:10",
+    ]);
+  });
+
+  it("paginates newest posts by createdAt with a stable id tie-breaker", async () => {
+    await upsertPosts([
+      post("owner-a", "bookmark", "1", "0001", undefined, 1_000),
+      post("owner-a", "bookmark", "2", "0003", undefined, 3_000),
+      post("owner-a", "bookmark", "3", "0002", undefined, 2_000),
+      post("owner-a", "bookmark", "4", "0003", undefined, 3_000),
+      post("owner-a", "bookmark", "5", "0003", undefined, 3_000),
+    ]);
+
+    const firstPage = await getCategoryItems("owner-a", "bookmark", {
+      limit: 2,
+    });
+    const secondPage = await getCategoryItems("owner-a", "bookmark", {
+      limit: 3,
+      cursor: firstPage.at(-1)
+        ? {
+            sortIndex: firstPage.at(-1)!.sortIndex,
+            createdAt: firstPage.at(-1)!.createdAt,
+            id: firstPage.at(-1)!.id,
+          }
+        : undefined,
+    });
+    const offsetPage = await getCategoryItems("owner-a", "bookmark", {
+      limit: 2,
+      offset: 1,
+    });
+
+    expect(firstPage.map((item) => item.id)).toEqual([
+      "owner-a:bookmark:5",
+      "owner-a:bookmark:4",
+    ]);
+    expect(secondPage.map((item) => item.id)).toEqual([
+      "owner-a:bookmark:2",
+      "owner-a:bookmark:3",
+      "owner-a:bookmark:1",
+    ]);
+    expect(offsetPage.map((item) => item.id)).toEqual([
+      "owner-a:bookmark:4",
+      "owner-a:bookmark:2",
+    ]);
+  });
+
+  it("paginates oldest posts globally without skipping equal timestamps", async () => {
+    await upsertPosts([
+      post("owner-a", "like", "1", "0099", undefined, 3_000),
+      post("owner-a", "like", "2", "0001", undefined, 1_000),
+      post("owner-a", "like", "3", "0050", undefined, 2_000),
+      post("owner-a", "like", "4", "0002", undefined, 1_000),
+    ]);
+
+    const firstPage = await getCategoryItems("owner-a", "like", {
+      limit: 2,
+      sortOrder: "oldest",
+    });
+    const last = firstPage.at(-1)!;
+    const secondPage = await getCategoryItems("owner-a", "like", {
+      limit: 2,
+      sortOrder: "oldest",
+      cursor: {
+        sortIndex: last.sortIndex,
+        createdAt: last.createdAt,
+        id: last.id,
+      },
+    });
+
+    expect(firstPage.map((item) => item.id)).toEqual([
+      "owner-a:like:2",
+      "owner-a:like:4",
+    ]);
+    expect(secondPage.map((item) => item.id)).toEqual([
+      "owner-a:like:3",
+      "owner-a:like:1",
+    ]);
+  });
+
+  it("counts all categories for only the requested owner", async () => {
+    await upsertPosts([
+      post("owner-a", "bookmark", "1", "0004"),
+      post("owner-a", "bookmark", "2", "0003"),
+      post("owner-a", "like", "3", "0002"),
+      post("owner-b", "like", "4", "0001"),
+    ]);
+    await upsertUsers([
+      user("owner-a", "10", "0002"),
+      user("owner-a", "11", "0001"),
+      user("owner-b", "12", "0003"),
+    ]);
+
+    await expect(getCategoryCounts("owner-a")).resolves.toEqual({
+      bookmark: 2,
+      like: 1,
+      following: 2,
+    });
+    await expect(getCategoryCounts("owner-b")).resolves.toEqual({
+      bookmark: 0,
+      like: 1,
+      following: 1,
+    });
+  });
+
+  it("upserts existing posts and users instead of duplicating them", async () => {
+    const initialPost = post("owner-a", "bookmark", "1", "0001", "before");
+    const initialUser = user("owner-a", "10", "0001", "Before");
+    await upsertPosts([initialPost]);
+    await upsertUsers([initialUser]);
+
+    await upsertPosts([{ ...initialPost, text: "after", sortIndex: "0002" }]);
+    await upsertUsers([{ ...initialUser, name: "After", sortIndex: "0002" }]);
+
+    const posts = await getCategoryItems("owner-a", "bookmark");
+    const users = await getCategoryItems("owner-a", "following");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ text: "after", sortIndex: "0002" });
+    expect(users).toHaveLength(1);
+    expect(users[0]).toMatchObject({ name: "After", sortIndex: "0002" });
+  });
+
+  it("persists sync state and clears only the selected account", async () => {
+    const syncState: SyncState = {
+      id: "caller-provided-id",
+      ownerId: "owner-a",
+      category: "bookmark",
+      cursor: "cursor-a",
+      phase: "complete",
+      syncedCount: 12,
+      lastSyncedAt: 1_700_000_000_000,
+    };
+
+    await putSyncState(syncState);
+    await setActiveProfile({
+      id: "owner-a",
+      name: "Owner A",
+      handle: "owner_a",
+      avatarUrl: "https://example.com/a.png",
+    });
+    await upsertPosts([
+      post("owner-a", "bookmark", "1", "0002"),
+      post("owner-b", "bookmark", "2", "0001"),
+    ]);
+
+    await expect(getSyncState("owner-a", "bookmark")).resolves.toMatchObject({
+      id: "owner-a:bookmark",
+      cursor: "cursor-a",
+    });
+
+    await clearOwnerData("owner-a");
+
+    await expect(getActiveProfile()).resolves.toBeNull();
+    await expect(getSyncState("owner-a", "bookmark")).resolves.toBeNull();
+    await expect(getCategoryCounts("owner-a")).resolves.toEqual({
+      bookmark: 0,
+      like: 0,
+      following: 0,
+    });
+    await expect(getCategoryCounts("owner-b")).resolves.toMatchObject({
+      bookmark: 1,
+    });
+  });
+
+  it("migrates an existing version 1 database without losing records", async () => {
+    const databaseName = `x-archive-v1-migration-${Date.now()}`;
+    const legacyDb = new Dexie(databaseName);
+    legacyDb.version(1).stores({
+      posts:
+        "&id, [ownerId+category], [ownerId+category+sortIndex], ownerId, category, sortIndex, tweetId, authorId, createdAt, archivedAt",
+      users:
+        "&id, [ownerId+category], [ownerId+category+sortIndex], ownerId, category, sortIndex, userId, createdAt, archivedAt",
+      syncStates:
+        "&id, &[ownerId+category], ownerId, category, phase, lastSyncedAt",
+      settings: "&key, updatedAt",
+    });
+
+    try {
+      await legacyDb.table<ArchivedPost, string>("posts").put(
+        post("owner-a", "bookmark", "legacy", "0001"),
+      );
+      legacyDb.close();
+
+      const upgradedDb = new XArchiveDB(databaseName);
+      try {
+        await upgradedDb.open();
+        const migrated = await upgradedDb.posts
+          .where("[ownerId+category+sortIndex+id]")
+          .between(
+            ["owner-a", "bookmark", "", ""],
+            ["owner-a", "bookmark", "\uffff", "\uffff"],
+            true,
+            true,
+          )
+          .toArray();
+
+        expect(upgradedDb.verno).toBe(3);
+        expect(migrated.map((item) => item.tweetId)).toEqual(["legacy"]);
+      } finally {
+        upgradedDb.close();
+      }
+    } finally {
+      legacyDb.close();
+      await Dexie.delete(databaseName);
+    }
+  });
+
+  it("commits a sync page and checkpoint atomically", async () => {
+    const invalidState = {
+      ownerId: "owner-a",
+      category: "bookmark" as const,
+      cursor: "next-cursor",
+      phase: "syncing" as const,
+      syncedCount: 1,
+      lastSyncedAt: null,
+      // IndexedDB cannot clone a function. This deliberately fails after the
+      // page write so the test can prove that the transaction rolls it back.
+      errorMessage: (() => undefined) as unknown as string,
+    };
+
+    await expect(
+      commitSyncPage({
+        posts: [post("owner-a", "bookmark", "atomic", "0001")],
+        state: invalidState,
+      }),
+    ).rejects.toBeDefined();
+    await expect(getCategoryCounts("owner-a")).resolves.toMatchObject({
+      bookmark: 0,
+    });
+    await expect(getSyncState("owner-a", "bookmark")).resolves.toBeNull();
+
+    await commitSyncPage({
+      posts: [post("owner-a", "bookmark", "atomic", "0001")],
+      state: { ...invalidState, errorMessage: undefined },
+    });
+
+    await expect(getCategoryCounts("owner-a")).resolves.toMatchObject({
+      bookmark: 1,
+    });
+    await expect(getSyncState("owner-a", "bookmark")).resolves.toMatchObject({
+      cursor: "next-cursor",
+      syncedCount: 1,
+    });
+  });
+
+  it("rejects a sync page that does not match its owner and category", async () => {
+    const state = {
+      ownerId: "owner-a",
+      category: "bookmark" as const,
+      cursor: "must-not-advance",
+      phase: "syncing" as const,
+      syncedCount: 1,
+      lastSyncedAt: null,
+    };
+
+    await expect(
+      commitSyncPage({
+        posts: [post("owner-b", "bookmark", "wrong-owner", "0002")],
+        state,
+      }),
+    ).rejects.toThrow("同步页与账号或分类不匹配");
+    await expect(
+      commitSyncPage({
+        users: [user("owner-a", "wrong-category", "0001")],
+        state,
+      }),
+    ).rejects.toThrow("同步页与账号或分类不匹配");
+
+    await expect(getCategoryCounts("owner-a")).resolves.toEqual({
+      bookmark: 0,
+      like: 0,
+      following: 0,
+    });
+    await expect(getCategoryCounts("owner-b")).resolves.toEqual({
+      bookmark: 0,
+      like: 0,
+      following: 0,
+    });
+    await expect(getSyncState("owner-a", "bookmark")).resolves.toBeNull();
+  });
+
+  it("seeds realistic demo data once on a non-extension development page", async () => {
+    expect(globalThis.location.protocol).not.toBe("chrome-extension:");
+
+    const profile = await seedDemoData();
+    expect(profile).toMatchObject({ id: "demo-owner", handle: "linyu_notes" });
+    await expect(getActiveProfile()).resolves.toEqual(profile);
+    await expect(getCategoryCounts("demo-owner")).resolves.toEqual({
+      bookmark: 3,
+      like: 2,
+      following: 3,
+    });
+
+    await seedDemoData();
+    await expect(getCategoryCounts("demo-owner")).resolves.toEqual({
+      bookmark: 3,
+      like: 2,
+      following: 3,
+    });
+  });
+
+  it("repairs orphaned demo records when the active profile is missing", async () => {
+    await seedDemoData();
+    await archiveDb.settings.delete("activeProfile");
+    await archiveDb.posts.delete(
+      "demo-owner:bookmark:1959800000000000001",
+    );
+
+    await expect(getActiveProfile()).resolves.toBeNull();
+    await expect(getCategoryCounts("demo-owner")).resolves.toMatchObject({
+      bookmark: 2,
+    });
+
+    await expect(seedDemoData()).resolves.toMatchObject({ id: "demo-owner" });
+    await expect(getActiveProfile()).resolves.toMatchObject({ id: "demo-owner" });
+    await expect(getCategoryCounts("demo-owner")).resolves.toEqual({
+      bookmark: 3,
+      like: 2,
+      following: 3,
+    });
+  });
+});

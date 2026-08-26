@@ -1,0 +1,20 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "Origin",
+          "operation": "set",
+          "value": "https://x.com"
+        }
+      ]
+    },
+    "condition": {
+      "regexFilter": "^https://(x\\.com/i/api/graphql|api\\.x\\.com/graphql)/",
+      "resourceTypes": ["xmlhttprequest"]
+    }
+  }
+]
