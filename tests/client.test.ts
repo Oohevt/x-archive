@@ -252,3 +252,40 @@ describe("X 错误码分类", () => {
     expect((error as XRequestError).authenticationFailed).toBe(true);
   });
 });
+
+describe("限流提示", () => {
+  it("429 带 x-rate-limit-reset 时给出可等待的时长", async () => {
+    vi.spyOn(transactionIdGenerator, "generate").mockResolvedValue("fixture-id");
+    vi.setSystemTime(new Date("2026-08-26T08:00:00Z"));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        new Response("", {
+          status: 429,
+          headers: {
+            "x-rate-limit-reset": String(
+              Math.floor(new Date("2026-08-26T08:13:00Z").getTime() / 1000),
+            ),
+          },
+        }),
+      ),
+    );
+
+    await expect(
+      requestTimelinePage("like", session, "42", "", 20),
+    ).rejects.toThrow(/约 13 分钟后可继续同步/);
+    vi.useRealTimers();
+  });
+
+  it("429 没有 reset 头时退回通用文案", async () => {
+    vi.spyOn(transactionIdGenerator, "generate").mockResolvedValue("fixture-id");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(new Response("", { status: 429 })),
+    );
+
+    await expect(
+      requestTimelinePage("like", session, "42", "", 20),
+    ).rejects.toThrow(/请稍后继续同步/);
+  });
+});

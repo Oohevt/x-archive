@@ -4,6 +4,7 @@ import {
   classifyTimelineCursor,
   hasResumableFullCursor,
   requiresProtocolFullSync,
+  syncPageIsTerminal,
 } from "../src/background/syncCursor";
 
 describe("classifyTimelineCursor", () => {
@@ -71,5 +72,40 @@ describe("requiresProtocolFullSync", () => {
         "likes:Ov0p:page-size:20",
       ),
     ).toBe(false);
+  });
+});
+
+describe("syncPageIsTerminal", () => {
+  const base = {
+    reachedPreviousData: false,
+    cursorProgress: "advance" as const,
+    entryCount: 20,
+  };
+
+  it("cursor 仍在推进且本页有条目时继续翻页", () => {
+    expect(syncPageIsTerminal(base)).toBe(false);
+  });
+
+  it("空页即终止，避免 X 用轮换 cursor 拖着无限翻页", () => {
+    // 这正是关注列表卡在"同步中"直到触发 429 的成因。
+    expect(syncPageIsTerminal({ ...base, entryCount: 0 })).toBe(true);
+  });
+
+  it("整页都是无法归档的条目不算空页，仍然继续", () => {
+    // entryCount 数的是 timeline 条目而非解析结果，因此一页全是已删除
+    // 推文时不会被误判成时间线结束。
+    expect(syncPageIsTerminal({ ...base, entryCount: 20 })).toBe(false);
+  });
+
+  it("cursor 判定结束时终止", () => {
+    expect(
+      syncPageIsTerminal({ ...base, cursorProgress: "complete" }),
+    ).toBe(true);
+  });
+
+  it("增量同步碰到上次的边界时终止", () => {
+    expect(syncPageIsTerminal({ ...base, reachedPreviousData: true })).toBe(
+      true,
+    );
   });
 });

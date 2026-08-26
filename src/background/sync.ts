@@ -25,12 +25,18 @@ import {
 import {
   classifyTimelineCursor,
   hasResumableFullCursor,
+  syncPageIsTerminal,
   requiresProtocolFullSync,
 } from "./syncCursor";
 
 const ALL_CATEGORIES: ArchiveCategory[] = ["bookmark", "like", "following"];
 const CHECKPOINT_PREFIX = "v1:";
 const MAX_PAGES_PER_RUN = 10_000;
+/**
+ * X 会对短时间内的连续 GraphQL 翻页限流。此前页与页之间零间隔连发，
+ * 几十页就足以触发 429，同步停在半途。这个间隔换取的是能跑完。
+ */
+const PAGE_INTERVAL_MS = 1_000;
 const MAX_RUN_TIME_MS = 30 * 60 * 1_000;
 
 interface SyncCheckpoint {
@@ -108,6 +114,10 @@ function createState(
     syncedCount: 0,
     lastSyncedAt: null,
   };
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function safeMessage(error: unknown): string {
@@ -235,6 +245,7 @@ async function syncCategory(
       if (!(await authContextIsCurrent(session, profile.id))) {
         throw new Error("检测到 X 账号已切换，本次同步已安全停止。");
       }
+      if (pageNumber > 0) await wait(PAGE_INTERVAL_MS);
       const payload = await requestTimelinePage(
         category,
         session,
@@ -271,7 +282,11 @@ async function syncCategory(
           "X 返回了重复 cursor，同步已暂停以避免遗漏历史数据，请稍后重试。",
         );
       }
-      const complete = reachedPreviousData || cursorProgress === "complete";
+      const complete = syncPageIsTerminal({
+        reachedPreviousData,
+        cursorProgress,
+        entryCount: page.sortIndexes.length,
+      });
 
       if (complete) {
         const completedCheckpoint: SyncCheckpoint = {

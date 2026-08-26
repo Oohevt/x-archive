@@ -114,6 +114,20 @@ function graphqlErrorCodes(payload: unknown): number[] {
   return codes;
 }
 
+/** X 用 x-rate-limit-reset 返回配额恢复的 Unix 秒时间戳。 */
+function rateLimitResetAt(response: Response): number | null {
+  const header = Number(response.headers.get("x-rate-limit-reset"));
+  if (!Number.isFinite(header) || header <= 0) return null;
+  return header * 1_000;
+}
+
+function formatResetDelay(resetAt: number, now = Date.now()): string {
+  const minutes = Math.ceil((resetAt - now) / 60_000);
+  if (minutes <= 1) return "约 1 分钟";
+  if (minutes < 60) return `约 ${minutes} 分钟`;
+  return `约 ${Math.ceil(minutes / 60)} 小时`;
+}
+
 function throwForErrorCodes(payload: unknown, status: number): void {
   const codes = graphqlErrorCodes(payload);
   if (codes.includes(X_ERROR_SESSION_EXPIRED)) {
@@ -183,8 +197,14 @@ async function sendAuthenticatedRequest(
   }
   if (!response.ok) {
     if (response.status === 429) {
+      const resetAt = rateLimitResetAt(response);
       await response.body?.cancel().catch(() => undefined);
-      throw new XRequestError("X 请求频率受限，请稍后继续同步。", 429);
+      throw new XRequestError(
+        resetAt === null
+          ? "X 请求频率受限，请稍后继续同步。"
+          : `X 请求频率受限，${formatResetDelay(resetAt)}后可继续同步。进度已保存。`,
+        429,
+      );
     }
     if (response.status === 404) {
       await response.body?.cancel().catch(() => undefined);
