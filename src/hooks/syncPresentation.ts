@@ -28,3 +28,14 @@ export function createCategorySyncRequest(
     full: storedCount === 0,
   };
 }
+
+/**
+ * 归档数量常常少于 X 页面上显示的关注/收藏数：被 X 标记为已注销、停用或
+ * 已删除的条目无法归档。不说明差额来源，用户只会认为同步漏数据。
+ */
+export function formatUnavailableNote(state: SyncState | null): string | null {
+  const skipped = state?.unavailableCount ?? 0;
+  return skipped > 0
+    ? `${skipped.toLocaleString("zh-CN")} 条已注销或停用，无法归档`
+    : null;
+}

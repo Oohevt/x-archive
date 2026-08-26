@@ -112,6 +112,7 @@ function createState(
     cursor: encodeCheckpoint(checkpoint),
     phase,
     syncedCount: 0,
+    unavailableCount: 0,
     lastSyncedAt: null,
   };
 }
@@ -226,6 +227,7 @@ async function syncCategory(
     cursor: encodeCheckpoint(checkpoint),
     phase: "syncing",
     syncedCount: resumed.syncedCount,
+    unavailableCount: full ? 0 : (previous?.unavailableCount ?? 0),
     errorMessage: undefined,
   };
   await saveAndBroadcast(state);
@@ -268,6 +270,8 @@ async function syncCategory(
       const pageCount =
         category === "following" ? page.users.length : page.posts.length;
       const nextSyncedCount = state.syncedCount + pageCount;
+      const nextUnavailableCount =
+        (state.unavailableCount ?? 0) + page.unavailableCount;
       const reachedPreviousData =
         pageCheckpoint.mode === "incremental" &&
         crossedBoundary(page.sortIndexes, pageCheckpoint.boundary);
@@ -300,6 +304,7 @@ async function syncCategory(
         const completedState: SyncState = {
           ...state,
           syncedCount: nextSyncedCount,
+          unavailableCount: nextUnavailableCount,
           cursor: encodeCheckpoint(completedCheckpoint),
           phase: "complete",
           lastSyncedAt: Date.now(),
@@ -326,6 +331,7 @@ async function syncCategory(
       const nextState: SyncState = {
         ...state,
         syncedCount: nextSyncedCount,
+        unavailableCount: nextUnavailableCount,
         cursor: encodeCheckpoint(nextCheckpoint),
       };
       if (!(await authContextIsCurrent(session, profile.id))) {

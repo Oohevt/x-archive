@@ -11,6 +11,11 @@ type UnknownRecord = Record<string, unknown>;
 export interface ParsedTimelinePage {
   posts: ArchivedPost[];
   users: ArchivedUser[];
+  /**
+   * 本页被 X 标记为已注销/停用/已删除而无法归档的条目数。它们不是解析
+   * 失败，静默丢弃会让"归档数量和 X 上显示的对不上"永远查不出原因。
+   */
+  unavailableCount: number;
   bottomCursor: string | null;
   topSortIndex: string | null;
   sortIndexes: string[];
@@ -537,32 +542,27 @@ export function parseTimelinePage(
   const users = new Map<string, ArchivedUser>();
   const sortIndexes: string[] = [];
   let unrecognizedItems = 0;
+  let unavailableCount = 0;
 
   for (const item of timeline.items) {
     if (item.sortIndex) sortIndexes.push(item.sortIndex);
-    if (category === "following") {
-      const user = normalizeUser(
-        item.itemContent,
-        ownerId,
-        item.sortIndex,
-        archivedAt,
-      );
-      if (user) users.set(user.id, user);
-      else if (!itemIsKnownUnavailable(item.itemContent, category)) {
-        unrecognizedItems += 1;
-      }
+    const parsed =
+      category === "following"
+        ? normalizeUser(item.itemContent, ownerId, item.sortIndex, archivedAt)
+        : normalizePost(
+            item.itemContent,
+            ownerId,
+            category,
+            item.sortIndex,
+            archivedAt,
+          );
+    if (parsed) {
+      if (category === "following") users.set(parsed.id, parsed as ArchivedUser);
+      else posts.set(parsed.id, parsed as ArchivedPost);
+    } else if (itemIsKnownUnavailable(item.itemContent, category)) {
+      unavailableCount += 1;
     } else {
-      const post = normalizePost(
-        item.itemContent,
-        ownerId,
-        category,
-        item.sortIndex,
-        archivedAt,
-      );
-      if (post) posts.set(post.id, post);
-      else if (!itemIsKnownUnavailable(item.itemContent, category)) {
-        unrecognizedItems += 1;
-      }
+      unrecognizedItems += 1;
     }
   }
 
@@ -575,6 +575,7 @@ export function parseTimelinePage(
   return {
     posts: [...posts.values()],
     users: [...users.values()],
+    unavailableCount,
     bottomCursor: timeline.bottomCursor,
     topSortIndex:
       sortIndexes.reduce<string | null>((highest, current) => {

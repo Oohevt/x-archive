@@ -5,6 +5,7 @@ import {
   formatCategorySyncProgress,
   getCategorySyncState,
   isCategorySyncRunning,
+  formatUnavailableNote,
 } from "../src/hooks/syncPresentation";
 import type { SyncState } from "../src/shared/types";
 
@@ -59,5 +60,30 @@ describe("category sync presentation", () => {
   it("labels progress with the current category's stored record count", () => {
     expect(formatCategorySyncProgress(1008)).toBe("同步中 · 已保存 1,008");
     expect(formatCategorySyncProgress(0)).toBe("同步中");
+  });
+});
+
+describe("formatUnavailableNote", () => {
+  function withUnavailable(unavailableCount?: number): SyncState {
+    return {
+      ...state("following", "complete", 70),
+      ...(unavailableCount === undefined ? {} : { unavailableCount }),
+    };
+  }
+
+  it("没有不可归档条目时不显示任何说明", () => {
+    expect(formatUnavailableNote(null)).toBeNull();
+    expect(formatUnavailableNote(withUnavailable(0))).toBeNull();
+  });
+
+  it("字段缺失的旧记录按 0 处理，不显示说明", () => {
+    // 该字段晚于首批本地记录加入，旧记录读回来是 undefined。
+    expect(formatUnavailableNote(withUnavailable())).toBeNull();
+  });
+
+  it("有不可归档条目时说明差额来源", () => {
+    expect(formatUnavailableNote(withUnavailable(12))).toBe(
+      "12 条已注销或停用，无法归档",
+    );
   });
 });

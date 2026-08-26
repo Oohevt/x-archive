@@ -31,6 +31,7 @@ import { getDefaultArchiveViewMode } from "./archivePresentation";
 import {
   createCategorySyncRequest,
   formatCategorySyncProgress,
+  formatUnavailableNote,
   getCategorySyncState,
   isCategorySyncRunning,
 } from "./syncPresentation";
@@ -392,7 +393,10 @@ export function useArchive(): ArchiveController {
     statusLabel = "稍后重试";
     statusTone = "error";
   } else if (connected && (lastSyncedAt || currentCount > 0)) {
-    statusLabel = `已同步 · ${formattedCount}`;
+    const note = formatUnavailableNote(categorySyncState);
+    statusLabel = note
+      ? `已同步 · ${formattedCount}（另有 ${note}）`
+      : `已同步 · ${formattedCount}`;
     statusTone = "success";
   } else if (connected) {
     statusLabel = `已连接 · ${formattedCount}`;

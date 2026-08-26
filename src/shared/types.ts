@@ -89,6 +89,11 @@ export interface SyncState {
   cursor: string;
   phase: SyncPhase;
   syncedCount: number;
+  /**
+   * 被 X 标记为已注销/停用而无法归档的条目数，用于解释数量差额。
+   * 可选：早于该字段的本地记录不含它，读取处一律按 0 兜底。
+   */
+  unavailableCount?: number;
   lastSyncedAt: number | null;
   errorMessage?: string;
 }
