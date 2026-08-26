@@ -16,6 +16,7 @@ import {
   upsertPosts,
   upsertUsers,
   sweepRecordsMissingSince,
+  countCategoryItems,
 } from "../src/data/db";
 import type {
   ArchivedPost,
@@ -550,5 +551,64 @@ describe("点赞列表按点赞顺序排列", () => {
 
     expect(first.map((i) => i.sortIndex)).toEqual(["500", "400"]);
     expect(second.map((i) => i.sortIndex)).toEqual(["300", "200"]);
+  });
+});
+
+describe("按条件筛选归档", () => {
+  const OWNER = "owner-filter";
+  const AUG = new Date(2026, 7, 20).getTime();
+  const JUL = new Date(2026, 6, 20).getTime();
+
+  beforeEach(async () => {
+    await archiveDb.posts.bulkPut([
+      post(OWNER, "like", "aug-a1", "900", "八月-作者1", AUG),
+      post(OWNER, "like", "aug-a2", "800", "八月-作者2", AUG),
+      post(OWNER, "like", "jul-a1", "700", "七月-作者1", JUL),
+    ]);
+    await archiveDb.posts.update(`${OWNER}:like:aug-a2`, { authorId: "other" });
+    await archiveDb.posts.update(`${OWNER}:like:jul-a1`, {
+      authorId: "author-aug-a1",
+    });
+  });
+
+  it("按作者筛选只留下该作者的内容", async () => {
+    const page = await getCategoryItems(OWNER, "like", {
+      filters: { authorId: "author-aug-a1" },
+    });
+    expect(page.map((item) => item.sortIndex)).toEqual(["900", "700"]);
+  });
+
+  it("筛选结果仍按时间线顺序排列", async () => {
+    const page = await getCategoryItems(OWNER, "like", {
+      filters: { authorId: "author-aug-a1" },
+    });
+    expect(page[0].sortIndex).toBe("900");
+  });
+
+  it("筛选后的计数与结果条数一致，分页器才不会多出空白页", async () => {
+    const filters = { authorId: "author-aug-a1" };
+    const page = await getCategoryItems(OWNER, "like", { filters, limit: 100 });
+    await expect(countCategoryItems(OWNER, "like", filters)).resolves.toBe(
+      page.length,
+    );
+  });
+
+  it("无筛选时计数等于该分类全部条数", async () => {
+    await expect(countCategoryItems(OWNER, "like")).resolves.toBe(3);
+    await expect(
+      countCategoryItems(OWNER, "like", { range: "all" }),
+    ).resolves.toBe(3);
+  });
+
+  it("筛选时用 offset 分页，不会因游标跳过记录", async () => {
+    const filters = { authorId: "author-aug-a1" };
+    const first = await getCategoryItems(OWNER, "like", { filters, limit: 1 });
+    const second = await getCategoryItems(OWNER, "like", {
+      filters,
+      limit: 1,
+      offset: 1,
+    });
+    expect(first[0].sortIndex).toBe("900");
+    expect(second[0].sortIndex).toBe("700");
   });
 });

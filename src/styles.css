@@ -1700,3 +1700,54 @@ a:focus-visible {
 .metric-strip__like .is-spinning {
   animation: spin 900ms linear infinite;
 }
+
+/* 时间范围筛选。生效时高亮，让"结果为什么变少了"一眼可见。 */
+.range-filter {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--divider);
+  border-radius: 12px;
+  color: var(--text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.range-filter:hover {
+  border-color: var(--text-tertiary);
+  color: var(--text-primary);
+}
+
+.range-filter:focus-within {
+  border-color: var(--accent-hover);
+}
+
+.range-filter.is-active {
+  border-color: var(--accent-hover);
+  color: var(--accent-hover);
+}
+
+.range-filter__label {
+  white-space: nowrap;
+}
+
+.range-filter select {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: inherit;
+  outline: none;
+  padding: 0;
+}
+
+.range-filter select option {
+  color: initial;
+}
+
+@media (max-width: 1100px) {
+  .range-filter__label { display: none; }
+}

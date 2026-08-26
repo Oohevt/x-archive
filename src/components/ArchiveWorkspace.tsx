@@ -11,6 +11,8 @@ export function ArchiveWorkspace({
   setViewMode,
   sortOrder,
   setSortOrder,
+  filters,
+  setDateRange,
   items,
   currentPage,
   totalPages,
@@ -62,6 +64,8 @@ export function ArchiveWorkspace({
           errorMessage={errorMessage}
           onConnect={() => void connect()}
           onSync={() => void sync()}
+          dateRange={filters.range ?? "all"}
+          onDateRangeChange={setDateRange}
           onSortOrderChange={setSortOrder}
           onViewModeChange={setViewMode}
         />

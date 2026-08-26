@@ -1,5 +1,7 @@
 import Dexie, { type Table } from "dexie";
 
+import { compileFilters, hasActiveFilters } from "./filters";
+import type { ArchiveFilters } from "./filters";
 import type {
   AccountProfile,
   ArchiveCategory,
@@ -20,6 +22,12 @@ export interface SettingRecord<T = unknown> {
 }
 
 export interface CategoryPageOptions {
+  /**
+   * 逐条判断的筛选条件。一旦存在，分页必须改用 offset：游标分页依赖
+   * "末条的键就是下一页的起点"，而筛选会在索引扫描之后剔除记录，这个
+   * 前提不再成立，继续用游标会跳条。
+   */
+  filters?: ArchiveFilters;
   /** Maximum number of records returned. Defaults to 50. */
   limit?: number;
   /** Number of records to skip after applying the requested sort. */
@@ -127,21 +135,28 @@ async function getPosts(
     ? [ownerId, category, cursor.sortIndex, cursor.id]
     : null;
 
+  const filtered = options.filters ? hasActiveFilters(options.filters) : false;
+  // 有筛选时忽略游标，从头扫起并用 offset 定位：见 CategoryPageOptions.filters。
+  const effectiveCursor = filtered ? null : cursorKey;
+
   let collection = sortOrder === "oldest"
     ? index.between(
-        cursorKey ?? lowestKey,
+        effectiveCursor ?? lowestKey,
         highestKey,
-        cursorKey === null,
+        effectiveCursor === null,
         true,
       )
     : index
         .between(
           lowestKey,
-          cursorKey ?? highestKey,
+          effectiveCursor ?? highestKey,
           true,
-          cursorKey === null,
+          effectiveCursor === null,
         )
         .reverse();
+
+  const match = options.filters ? compileFilters(options.filters) : null;
+  if (match) collection = collection.filter(match);
 
   const offset = positiveInteger(options.offset, 0);
   if (offset > 0) {
@@ -156,17 +171,22 @@ async function getUsers(
   options: CategoryPageOptions,
 ): Promise<ArchivedUser[]> {
   const { cursor } = options;
+  const filtered = options.filters ? hasActiveFilters(options.filters) : false;
+  const effectiveCursor = filtered ? undefined : cursor;
   let collection = archiveDb.users
     .where("[ownerId+category+sortIndex+id]")
     .between(
       [ownerId, "following", LOWEST_STRING_KEY, LOWEST_STRING_KEY],
-      cursor
-        ? [ownerId, "following", cursor.sortIndex, cursor.id]
+      effectiveCursor
+        ? [ownerId, "following", effectiveCursor.sortIndex, effectiveCursor.id]
         : [ownerId, "following", HIGHEST_STRING_KEY, HIGHEST_STRING_KEY],
       true,
-      cursor === undefined,
+      effectiveCursor === undefined,
     )
     .reverse();
+
+  const match = options.filters ? compileFilters(options.filters) : null;
+  if (match) collection = collection.filter(match);
 
   const offset = positiveInteger(options.offset, 0);
   if (offset > 0) {
@@ -193,6 +213,28 @@ export async function getCategoryItems(
     return getUsers(ownerId, options);
   }
   return getPosts(ownerId, category, options);
+}
+
+/**
+ * 筛选生效后的条数。分页器要靠它算总页数——继续用全量计数会显示出
+ * 翻不到的空白页。无筛选时走索引计数，与 getCategoryCounts 等价。
+ */
+export async function countCategoryItems(
+  ownerId: string,
+  category: ArchiveCategory,
+  filters?: ArchiveFilters,
+): Promise<number> {
+  const match = filters ? compileFilters(filters) : null;
+  if (category === "following") {
+    const base = archiveDb.users
+      .where("[ownerId+category]")
+      .equals([ownerId, "following"]);
+    return match ? base.filter(match).count() : base.count();
+  }
+  const base = archiveDb.posts
+    .where("[ownerId+category]")
+    .equals([ownerId, category]);
+  return match ? base.filter(match).count() : base.count();
 }
 
 export async function getCategoryCounts(

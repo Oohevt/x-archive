@@ -3,6 +3,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 
 import {
   archiveDb,
+  countCategoryItems,
   getCategoryCounts,
   getCategoryItems,
   getActiveProfile,
@@ -10,6 +11,11 @@ import {
   type ArchiveSortOrder,
   type CategoryPageCursor,
 } from "../data/db";
+import {
+  hasActiveFilters,
+  type ArchiveFilters,
+  type DateRangePreset,
+} from "../data/filters";
 import {
   APP_PORT_NAME,
   isExtensionRuntimeAvailable,
@@ -85,6 +91,11 @@ export interface ArchiveController {
   setViewMode: (mode: ViewMode) => void;
   sortOrder: ArchiveSortOrder;
   setSortOrder: (order: ArchiveSortOrder) => void;
+  filters: ArchiveFilters;
+  setFilters: (filters: ArchiveFilters) => void;
+  setDateRange: (range: DateRangePreset) => void;
+  /** 当前筛选下的条数，用于分页与结果提示。 */
+  visibleCount: number;
   items: ArchiveItem[];
   currentPage: number;
   totalPages: number;
@@ -120,6 +131,7 @@ export function useArchive(): ArchiveController {
     getDefaultArchiveViewMode("like"),
   );
   const [sortOrder, setSortOrderState] = useState<ArchiveSortOrder>("newest");
+  const [filters, setFiltersState] = useState<ArchiveFilters>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pageIndex, setPageIndex] = useState(0);
   const [pageCursors, setPageCursors] = useState<
@@ -134,6 +146,8 @@ export function useArchive(): ArchiveController {
   const authRequestRef = useRef(0);
   /** 因选中而自动切到预览之前的视图，收起预览时用于回退。 */
   const viewModeBeforePreviewRef = useRef<ViewMode | null>(null);
+  /** 供筛选入口读取当前条件，避免把 filters 塞进每个 useCallback 的依赖。 */
+  const filtersRef = useRef<ArchiveFilters>({});
 
   const storedProfile = useLiveQuery<
     AccountProfile | null,
@@ -144,8 +158,11 @@ export function useArchive(): ArchiveController {
   const profile = storedProfile ?? (!isExtension ? seededProfile : null);
   const ownerId = profile?.id ?? null;
 
-  const pageCursor = pageCursors[pageIndex];
-  const pageKey = `${ownerId ?? ""}:${category}:${sortOrder}:${pageIndex}:${pageCursor?.sortIndex ?? "start"}:${pageCursor?.id ?? "start"}`;
+  filtersRef.current = filters;
+  const filtering = hasActiveFilters(filters);
+  const filterKey = `${filters.range ?? "all"}:${filters.authorId ?? ""}`;
+  const pageCursor = filtering ? undefined : pageCursors[pageIndex];
+  const pageKey = `${ownerId ?? ""}:${category}:${sortOrder}:${filterKey}:${pageIndex}:${pageCursor?.sortIndex ?? "start"}:${pageCursor?.id ?? "start"}`;
   const itemResult = useLiveQuery<
     PagedItemsResult,
     PagedItemsResult
@@ -156,13 +173,27 @@ export function useArchive(): ArchiveController {
       return getCategoryItems(queryOwnerId, category, {
         limit: PAGE_SIZE,
         cursor: pageCursor,
+        offset: filtering ? pageIndex * PAGE_SIZE : 0,
         sortOrder,
+        filters,
       }).then(
         (value) => ({ ownerId: queryOwnerId, pageKey, value }),
       );
     },
-    [ownerId, category, sortOrder, pageKey],
+    [ownerId, category, sortOrder, pageKey, filtering, pageIndex, filters],
     EMPTY_PAGED_ITEMS_RESULT,
+  );
+
+  const filteredCountResult = useLiveQuery<OwnerResult<number>, OwnerResult<number>>(
+    () => {
+      const queryOwnerId = ownerId;
+      if (!queryOwnerId) return Promise.resolve({ ownerId: "", value: 0 });
+      return countCategoryItems(queryOwnerId, category, filters).then(
+        (value) => ({ ownerId: queryOwnerId, value }),
+      );
+    },
+    [ownerId, category, filterKey],
+    { ownerId: "", value: 0 },
   );
 
   const countResult = useLiveQuery<
@@ -365,6 +396,11 @@ export function useArchive(): ArchiveController {
     : Boolean(profile);
   const canBrowseLocally = Boolean(profile);
   const currentCount = counts[category];
+  /** 分页要按筛选后的条数算，否则会多出翻不到的空白页。 */
+  const visibleCount =
+    filteredCountResult.ownerId === ownerId
+      ? filteredCountResult.value
+      : currentCount;
   const categorySyncState = getCategorySyncState(syncStates, category);
   const categoryIsRunning = isCategorySyncRunning(categorySyncState);
   const errorState =
@@ -413,6 +449,22 @@ export function useArchive(): ArchiveController {
     setPageIndex(0);
     setPageCursors([undefined]);
   }, []);
+
+  /** 改变筛选条件会重排结果集，必须回到第一页并清掉已选中项。 */
+  const setFilters = useCallback((next: ArchiveFilters) => {
+    setFiltersState(next);
+    setSelectedId(null);
+    setDetailOpen(false);
+    setPageIndex(0);
+    setPageCursors([undefined]);
+  }, []);
+
+  const setDateRange = useCallback(
+    (range: DateRangePreset) => {
+      setFilters({ ...filtersRef.current, range });
+    },
+    [setFilters],
+  );
 
   const setSortOrder = useCallback((nextOrder: ArchiveSortOrder) => {
     setSortOrderState(nextOrder);
@@ -549,11 +601,15 @@ export function useArchive(): ArchiveController {
     setViewMode,
     sortOrder,
     setSortOrder,
+    filters,
+    setFilters,
+    setDateRange,
+    visibleCount,
     items,
     currentPage: pageIndex + 1,
-    totalPages: Math.max(1, Math.ceil(counts[category] / PAGE_SIZE)),
+    totalPages: Math.max(1, Math.ceil(visibleCount / PAGE_SIZE)),
     hasPreviousPage: pageIndex > 0,
-    hasNextPage: (pageIndex + 1) * PAGE_SIZE < counts[category],
+    hasNextPage: (pageIndex + 1) * PAGE_SIZE < visibleCount,
     previousPage,
     nextPage,
     selectedItem,

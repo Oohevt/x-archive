@@ -1,4 +1,3 @@
-import { useRef } from "react";
 import {
   ArrowDownUp,
   Grid2X2,
@@ -8,6 +7,8 @@ import {
 } from "lucide-react";
 
 import type { ArchiveSortOrder } from "../data/db";
+import { DateRangeFilter } from "./DateRangeFilter";
+import type { DateRangePreset } from "../data/filters";
 import type { ArchiveCategory, ViewMode } from "../shared/types";
 
 const TITLES: Record<ArchiveCategory, string> = {
@@ -29,6 +30,8 @@ interface TopBarProps {
   errorMessage: string | null;
   onConnect: () => void;
   onSync: () => void;
+  dateRange: DateRangePreset;
+  onDateRangeChange: (next: DateRangePreset) => void;
   onSortOrderChange: (order: ArchiveSortOrder) => void;
   onViewModeChange: (mode: ViewMode) => void;
 }
@@ -46,6 +49,8 @@ export function TopBar({
   errorMessage,
   onConnect,
   onSync,
+  dateRange,
+  onDateRangeChange,
   onSortOrderChange,
   onViewModeChange,
 }: TopBarProps) {
@@ -69,6 +74,7 @@ export function TopBar({
             </small>
           ) : null}
         </span>
+        <DateRangeFilter value={dateRange} onChange={onDateRangeChange} />
         {category !== "following" ? (
           <button
             className="sort-button"
