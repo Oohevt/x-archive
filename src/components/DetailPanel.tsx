@@ -86,8 +86,80 @@ function RemoveAction({
   );
 }
 
+/**
+ * 视频与 GIF 在归档时已存下最高码率的 MP4 直链，这里直接播放。
+ *
+ * 卸载时必须清空 src 并 load()：仅 pause() 不会中止已经开始的下载，
+ * 在双栏预览里连点几条推文就会有多个视频在后台继续拉流。
+ */
+function VideoTile({ media }: { media: MediaItem }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const source = safeImageUrl(media.url);
+  const poster = sizedImageUrl(media.previewUrl, "medium");
+  // GIF 在 X 上就是无声循环自动播放的 mp4，保持一致；真正的视频交给用户
+  // 决定何时播放——预览面板会随选中项切换，自动播放只会吵。
+  const isGif = media.type === "gif";
+
+  useEffect(() => {
+    const element = videoRef.current;
+    if (!element || !source) return;
+
+    /*
+     * 清理会抹掉 src，而 React 认为值没变就不会重新写入，于是效果重跑后
+     * 播放器停在空源上一直转圈。切换两条视频推文时同样会踩到：React 先
+     * 提交新 src，随后才执行上一次效果的清理，正好把刚写进去的抹掉。
+     * 因此每次运行都重新确认一遍，让两种情况都能自愈。
+     */
+    const sourceElement = element.querySelector("source");
+    if (sourceElement && sourceElement.getAttribute("src") !== source) {
+      sourceElement.setAttribute("src", source);
+      element.load();
+    }
+
+    return () => {
+      element.pause();
+      element.removeAttribute("src");
+      for (const child of element.querySelectorAll("source")) {
+        child.removeAttribute("src");
+      }
+      // 仅 pause() 不会中止已开始的下载，必须清空源后 load() 才真正停下。
+      element.load();
+    };
+  }, [source]);
+
+  if (!source) return null;
+
+  return (
+    <video
+      ref={videoRef}
+      className="media-tile__video"
+      poster={poster}
+      controls={!isGif}
+      autoPlay={isGif}
+      muted={isGif}
+      loop={isGif}
+      playsInline
+      preload="metadata"
+      width={media.width || 1200}
+      height={media.height || 675}
+      aria-label={isGif ? "推文 GIF" : "推文视频"}
+    >
+      <source src={source} type="video/mp4" />
+    </video>
+  );
+}
+
 function MediaTile({ media }: { media: MediaItem }) {
   const source = sizedImageUrl(media.previewUrl, "medium") ?? sizedImageUrl(media.url, "medium");
+
+  if (media.type !== "image") {
+    return (
+      <div className={`media-tile media-tile--${media.type}`}>
+        <VideoTile key={media.id} media={media} />
+      </div>
+    );
+  }
+
   return (
     <div className={`media-tile media-tile--${media.type}`}>
       <span className="media-tile__fallback" aria-hidden="true">
@@ -106,9 +178,6 @@ function MediaTile({ media }: { media: MediaItem }) {
             event.currentTarget.hidden = true;
           }}
         />
-      ) : null}
-      {media.type !== "image" ? (
-        <span className="media-tile__play" aria-hidden="true">▶</span>
       ) : null}
     </div>
   );

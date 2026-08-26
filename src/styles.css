@@ -961,18 +961,20 @@ a:focus-visible {
   object-fit: cover;
 }
 
-.media-tile__play {
-  position: relative;
-  z-index: 2;
-  display: grid;
-  width: 58px;
-  height: 58px;
-  place-items: center;
-  border-radius: 50%;
-  background: oklch(0.1 0.004 250 / 0.74);
-  color: white;
-  font-size: 20px;
-  text-indent: 3px;
+/* 视频与 GIF 用真正的播放器，object-fit: contain 保证不裁掉画面内容——
+   与封面图不同，视频被裁掉的部分用户无法通过其他方式看到。 */
+.media-tile__video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
+.media-tile--video,
+.media-tile--gif {
+  background: #000;
 }
 
 .quoted-post {
