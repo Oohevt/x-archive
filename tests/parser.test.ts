@@ -607,6 +607,13 @@ describe("视频清晰度变体", () => {
     content_type: "video/mp4",
   });
 
+  /** 竖屏：短边是宽度。1860 x 9/16 = 1046，正好是 16:9 竖屏。 */
+  const portrait = (h: number, bitrate: number) => ({
+    url: `https://video.twimg.com/ext/vid/avc1/${Math.round((h * 9) / 16)}x${h}/p${h}.mp4`,
+    bitrate,
+    content_type: "video/mp4",
+  });
+
   it("按码率降序保留全部清晰度，并用分辨率命名", () => {
     const page = parseTimelinePage(
       videoPayload([mp4(360, 632000), mp4(1080, 10368000), mp4(720, 2176000)]),
@@ -657,6 +664,40 @@ describe("视频清晰度变体", () => {
     expect(page.posts[0].media[0].variants).toBeUndefined();
   });
 
+  it("竖屏视频不虚标：1046x1860 是 1046p 而不是 1860p", () => {
+    // 取高度会让竖屏看着比 1440p 的 2K 还高，实际只相当于 1080p 档。
+    const page = parseTimelinePage(
+      videoPayload([portrait(1860, 10368000), portrait(1518, 2176000)]),
+      "owner",
+      "bookmark",
+    );
+    expect(page.posts[0].media[0].variants?.map((v) => v.label)).toEqual([
+      "1046p",
+      "854p",
+    ]);
+  });
+
+  it("横屏视频不受影响，短边本来就是高度", () => {
+    const page = parseTimelinePage(
+      videoPayload([mp4(1080, 10368000), mp4(720, 2176000)]),
+      "owner",
+      "bookmark",
+    );
+    expect(page.posts[0].media[0].variants?.map((v) => v.label)).toEqual([
+      "1080p",
+      "720p",
+    ]);
+  });
+
+  it("保留完整分辨率，界面可在竖屏时说明真实尺寸", () => {
+    const page = parseTimelinePage(
+      videoPayload([portrait(1860, 10368000), portrait(1518, 2176000)]),
+      "owner",
+      "bookmark",
+    );
+    expect(page.posts[0].media[0].variants?.[0].resolution).toBe("1046×1860");
+  });
+
   it("忽略非 mp4 的变体，浏览器播不了 m3u8", () => {
     const page = parseTimelinePage(
       videoPayload([
@@ -672,3 +713,4 @@ describe("视频清晰度变体", () => {
     expect(variants).toHaveLength(2);
   });
 });
+

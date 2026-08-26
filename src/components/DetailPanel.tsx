@@ -187,6 +187,7 @@ function VideoTile({ media }: { media: MediaItem }) {
             aria-haspopup="listbox"
             aria-expanded={menuOpen}
             aria-label={`视频画质，当前 ${variants[variantIndex].label}`}
+            title={variants[variantIndex].resolution}
             onClick={() => setMenuOpen((previous) => !previous)}
             onKeyDown={(event) => {
               const action = reduceListboxKey(
@@ -212,6 +213,8 @@ function VideoTile({ media }: { media: MediaItem }) {
                   className={`quality-picker__option${
                     index === variantIndex ? " is-active" : ""
                   }`}
+                  // 竖屏视频的短边标签会掩盖真实尺寸，悬停可见完整分辨率。
+                  title={variant.resolution}
                   onPointerDown={(event) => {
                     event.preventDefault();
                     setVariantIndex(index);

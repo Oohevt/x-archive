@@ -6,8 +6,10 @@ export type ViewMode = "list" | "preview" | "gallery";
 export interface VideoVariant {
   url: string;
   bitrate: number;
-  /** 展示用标签，如 "1080p"。 */
+  /** 展示用标签，按短边命名，如 "1080p"。 */
   label: string;
+  /** 完整分辨率，如 "1046×1860"。竖屏视频的标签会掩盖真实尺寸。 */
+  resolution?: string;
 }
 
 export interface MediaItem {

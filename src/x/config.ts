@@ -248,8 +248,10 @@ export const SYNC_PAGE_SIZE = 20;
  * 递增它，已存记录会在下次同步时全量重放并补上新字段。
  *
  * 2: media.variants，用于视频画质切换。
+ * 3: 清晰度标签改按短边命名，并附带完整分辨率。旧记录里竖屏视频的标签
+ *    是虚高的（1046x1860 被标成 1860p），必须重放才能纠正。
  */
-const ARCHIVE_SCHEMA_REVISION = 2;
+const ARCHIVE_SCHEMA_REVISION = 3;
 
 export function syncProtocolRevision(category: ArchiveCategory): string {
   return `${category}:${X_OPERATIONS[category].queryId}:page-size:${SYNC_PAGE_SIZE}:schema:${ARCHIVE_SCHEMA_REVISION}`;

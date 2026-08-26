@@ -206,13 +206,28 @@ function userFromTweet(tweet: UnknownRecord): UnknownRecord | null {
   return unwrapUserResult(at(tweet, "core", "user_results", "result"));
 }
 
+interface VariantDimensions {
+  width: number;
+  height: number;
+}
+
+/** X 把分辨率写在 mp4 的 URL 路径里，例如 .../vid/avc1/1280x720/xxx.mp4。 */
+function variantDimensions(url: string): VariantDimensions | null {
+  const match = /\/(\d{2,5})x(\d{2,5})\//.exec(url);
+  if (!match) return null;
+  return { width: Number(match[1]), height: Number(match[2]) };
+}
+
 /**
- * X 把分辨率写在 mp4 的 URL 路径里，例如 .../vid/avc1/1280x720/xxx.mp4。
- * 用高度命名比码率直观——没人知道 2176000 bps 是什么清晰度。
+ * 按短边命名，与 YouTube 等一致：一段 1080x1920 的竖屏视频是 1080p，
+ * 不是 1920p。
+ *
+ * 取高度会让竖屏视频虚标——X 的 1046x1860 竖屏会显示成 "1860p"，看着
+ * 比 1440p 的 2K 还高，实际只相当于 1080p。
  */
 function variantLabel(url: string, bitrate: number): string {
-  const match = /\/(\d{2,5})x(\d{2,5})\//.exec(url);
-  if (match) return `${match[2]}p`;
+  const size = variantDimensions(url);
+  if (size) return `${Math.min(size.width, size.height)}p`;
   if (bitrate > 0) return `${Math.round(bitrate / 1000)}kbps`;
   return "未知";
 }
@@ -231,10 +246,17 @@ function videoVariants(media: UnknownRecord): VideoVariant[] {
     .sort((left, right) => right.bitrate - left.bitrate)
     .flatMap((variant) => {
       const label = variantLabel(variant.url, variant.bitrate);
+      const size = variantDimensions(variant.url);
       // 同一清晰度只保留码率最高的一档，菜单里不出现两个 "720p"。
       if (seen.has(label)) return [];
       seen.add(label);
-      return [{ ...variant, label }];
+      return [
+        {
+          ...variant,
+          label,
+          resolution: size ? `${size.width}×${size.height}` : undefined,
+        },
+      ];
     });
 }
 
