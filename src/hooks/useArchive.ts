@@ -7,11 +7,9 @@ import {
   getCategoryItems,
   getActiveProfile,
   seedDemoData,
-  upsertPosts,
   type ArchiveSortOrder,
   type CategoryPageCursor,
 } from "../data/db";
-import { parseTwillotLikesJsonl } from "../data/twillotImport";
 import {
   APP_PORT_NAME,
   isExtensionRuntimeAvailable,
@@ -100,7 +98,6 @@ export interface ArchiveController {
   connected: boolean;
   isExtension: boolean;
   isConnecting: boolean;
-  isImporting: boolean;
   isLoadingLocalArchive: boolean;
   isSyncing: boolean;
   syncStates: SyncState[];
@@ -109,15 +106,14 @@ export interface ArchiveController {
   errorMessage: string | null;
   connect: () => Promise<void>;
   sync: () => Promise<void>;
-  importTwillotLikes: (file: File) => Promise<void>;
   removeItem: (item: ArchiveItem) => Promise<void>;
 }
 
 export function useArchive(): ArchiveController {
   const isExtension = isExtensionRuntimeAvailable();
-  const [category, setCategoryState] = useState<ArchiveCategory>("bookmark");
+  const [category, setCategoryState] = useState<ArchiveCategory>("like");
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
-    getDefaultArchiveViewMode("bookmark"),
+    getDefaultArchiveViewMode("like"),
   );
   const [sortOrder, setSortOrderState] = useState<ArchiveSortOrder>("newest");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -129,7 +125,6 @@ export function useArchive(): ArchiveController {
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
   const [seededProfile, setSeededProfile] = useState<AccountProfile | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
-  const [isImporting, setIsImporting] = useState(false);
   const [isRequestingSync, setIsRequestingSync] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const authRequestRef = useRef(0);
@@ -379,9 +374,6 @@ export function useArchive(): ArchiveController {
   if (isLoadingLocalArchive) {
     statusLabel = "正在读取本地归档";
     statusTone = "working";
-  } else if (isImporting) {
-    statusLabel = "正在导入 Twillot";
-    statusTone = "working";
   } else if (isConnecting) {
     statusLabel = "正在连接";
     statusTone = "working";
@@ -469,7 +461,7 @@ export function useArchive(): ArchiveController {
   }, [isExtension, refreshAuth]);
 
   const sync = useCallback(async () => {
-    if (!isExtension || !connected || isRequestingSync || isImporting) return;
+    if (!isExtension || !connected || isRequestingSync) return;
     setIsRequestingSync(true);
     setActionError(null);
     try {
@@ -490,38 +482,8 @@ export function useArchive(): ArchiveController {
     connected,
     currentCount,
     isExtension,
-    isImporting,
     isRequestingSync,
   ]);
-
-  const importTwillotLikes = useCallback(async (file: File) => {
-    if (!profile || isImporting) return;
-    setIsImporting(true);
-    setActionError(null);
-    try {
-      if (file.size > 100 * 1024 * 1024) {
-        throw new Error("Twillot 数据文件超过 100 MB，已停止导入。");
-      }
-      const result = parseTwillotLikesJsonl(await file.text(), profile.id);
-      if (result.posts.length === 0) {
-        const detail = result.otherAccountLikes > 0
-          ? `备份中有 ${result.otherAccountLikes.toLocaleString("zh-CN")} 条其他账号点赞。`
-          : "文件中没有点赞记录。";
-        throw new Error(`未找到当前 X 账号的 Twillot 点赞。${detail}`);
-      }
-      await upsertPosts(result.posts);
-      setCategoryState("like");
-      setViewMode(getDefaultArchiveViewMode("like"));
-      setSelectedId(null);
-      setDetailOpen(false);
-      setPageIndex(0);
-      setPageCursors([undefined]);
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : "Twillot 导入失败。");
-    } finally {
-      setIsImporting(false);
-    }
-  }, [isImporting, profile]);
 
   /**
    * 在 X 上取消收藏/点赞/关注，成功后本地记录由后台删除。抛出的错误交给
@@ -565,7 +527,6 @@ export function useArchive(): ArchiveController {
     connected,
     isExtension,
     isConnecting,
-    isImporting,
     isLoadingLocalArchive,
     isSyncing,
     syncStates,
@@ -575,7 +536,6 @@ export function useArchive(): ArchiveController {
       actionError ?? errorState?.errorMessage ?? rateLimitedState?.errorMessage ?? null,
     connect,
     sync,
-    importTwillotLikes,
     removeItem,
   };
 }

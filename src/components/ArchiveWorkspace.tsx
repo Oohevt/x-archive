@@ -29,7 +29,6 @@ export function ArchiveWorkspace({
   connected,
   isExtension,
   isConnecting,
-  isImporting,
   isLoadingLocalArchive,
   isSyncing,
   statusLabel,
@@ -37,7 +36,6 @@ export function ArchiveWorkspace({
   errorMessage,
   connect,
   sync,
-  importTwillotLikes,
   removeItem,
 }: ArchiveController) {
   const selectFromCurrentView = (item: Parameters<typeof selectItem>[0]) => {
@@ -61,7 +59,6 @@ export function ArchiveWorkspace({
           category={category}
           connected={connected}
           isConnecting={isConnecting}
-          isImporting={isImporting}
           isLoadingLocalArchive={isLoadingLocalArchive}
           isSyncing={isSyncing}
           statusLabel={statusLabel}
@@ -71,7 +68,6 @@ export function ArchiveWorkspace({
           errorMessage={errorMessage}
           onConnect={() => void connect()}
           onSync={() => void sync()}
-          onImportTwillot={(file) => void importTwillotLikes(file)}
           onSortOrderChange={setSortOrder}
           onViewModeChange={setViewMode}
         />

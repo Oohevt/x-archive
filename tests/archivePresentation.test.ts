@@ -6,7 +6,7 @@ import {
 } from "../src/hooks/archivePresentation";
 
 describe("archive view presentation", () => {
-  it("opens bookmarks and likes in list view by default", () => {
+  it("点赞与书签默认进入列表视图", () => {
     expect(getDefaultArchiveViewMode("bookmark")).toBe("list");
     expect(getDefaultArchiveViewMode("like")).toBe("list");
   });

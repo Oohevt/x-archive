@@ -1,7 +1,6 @@
 import { useRef } from "react";
 import {
   ArrowDownUp,
-  FileUp,
   Grid2X2,
   Images,
   List,
@@ -21,7 +20,6 @@ interface TopBarProps {
   category: ArchiveCategory;
   connected: boolean;
   isConnecting: boolean;
-  isImporting: boolean;
   isLoadingLocalArchive: boolean;
   isSyncing: boolean;
   statusLabel: string;
@@ -31,7 +29,6 @@ interface TopBarProps {
   errorMessage: string | null;
   onConnect: () => void;
   onSync: () => void;
-  onImportTwillot: (file: File) => void;
   onSortOrderChange: (order: ArchiveSortOrder) => void;
   onViewModeChange: (mode: ViewMode) => void;
 }
@@ -40,7 +37,6 @@ export function TopBar({
   category,
   connected,
   isConnecting,
-  isImporting,
   isLoadingLocalArchive,
   isSyncing,
   statusLabel,
@@ -50,11 +46,9 @@ export function TopBar({
   errorMessage,
   onConnect,
   onSync,
-  onImportTwillot,
   onSortOrderChange,
   onViewModeChange,
 }: TopBarProps) {
-  const importInputRef = useRef<HTMLInputElement>(null);
 
   return (
     <header className="topbar">
@@ -89,31 +83,6 @@ export function TopBar({
             <span>{sortOrder === "newest" ? "最新优先" : "最早优先"}</span>
           </button>
         ) : null}
-        {category === "like" ? (
-          <>
-            <input
-              ref={importInputRef}
-              type="file"
-              hidden
-              accept=".jsonl,application/json,application/x-ndjson"
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = "";
-                if (file) onImportTwillot(file);
-              }}
-            />
-            <button
-              className="primary-button"
-              type="button"
-              disabled={isImporting || isSyncing}
-              onClick={() => importInputRef.current?.click()}
-              title="导入 Twillot 本地备份中的 posts.jsonl"
-            >
-              <FileUp size={20} strokeWidth={1.9} />
-              {isImporting ? "导入中" : "导入"}
-            </button>
-          </>
-        ) : null}
         {isLoadingLocalArchive ? (
           <button className="primary-button" type="button" disabled>
             <RefreshCw size={20} strokeWidth={1.9} className="is-spinning" />
@@ -123,7 +92,7 @@ export function TopBar({
           <button
             className="primary-button"
             type="button"
-            disabled={isSyncing || isImporting}
+            disabled={isSyncing}
             onClick={onSync}
           >
             <RefreshCw
