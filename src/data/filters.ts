@@ -1,3 +1,8 @@
+import {
+  isEmptySearchQuery,
+  matchesSearchQuery,
+  parseSearchQuery,
+} from "./search";
 import type { ArchiveItem } from "../shared/types";
 import { isArchivedUser } from "../shared/types";
 
@@ -19,6 +24,22 @@ export interface ArchiveFilters {
   range?: DateRangePreset;
   /** 只看这一个作者的内容。关注分类下即用户本人。 */
   authorId?: string;
+  /** 搜索词，语法见 search.ts。 */
+  search?: string;
+}
+
+/**
+ * 参与搜索的文本。推文取正文加作者，用户取昵称、handle 与简介——
+ * 只搜正文的话，"想找某人发的东西"这个最常见的需求就落空了。
+ */
+export function searchableText(item: ArchiveItem): string {
+  if (isArchivedUser(item)) {
+    return `${item.name} ${item.handle} ${item.bio}`;
+  }
+  const quoted = item.quotedPost
+    ? ` ${item.quotedPost.authorName} ${item.quotedPost.text}`
+    : "";
+  return `${item.text} ${item.authorName} ${item.authorHandle}${quoted}`;
 }
 
 /** 一周从周一开始，与中文习惯一致；getDay() 周日为 0，需要单独换算。 */
@@ -77,7 +98,9 @@ export function itemAuthorId(item: ArchiveItem): string {
 
 export function hasActiveFilters(filters: ArchiveFilters): boolean {
   return Boolean(
-    (filters.range && filters.range !== "all") || filters.authorId,
+    (filters.range && filters.range !== "all") ||
+      filters.authorId ||
+      (filters.search && filters.search.trim()),
   );
 }
 
@@ -91,13 +114,19 @@ export function compileFilters(
 ): ((item: ArchiveItem) => boolean) | null {
   const range = resolveDateRange(filters.range, now);
   const authorId = filters.authorId;
-  if (!range && !authorId) return null;
+  const query = filters.search ? parseSearchQuery(filters.search) : null;
+  const searching = query !== null && !isEmptySearchQuery(query);
+  if (!range && !authorId && !searching) return null;
 
   return (item) => {
     if (range && (item.createdAt < range.from || item.createdAt >= range.to)) {
       return false;
     }
     if (authorId && itemAuthorId(item) !== authorId) return false;
+    // 文本比对放最后：前两项是数值与字符串相等，代价远低于全文扫描。
+    if (searching && !matchesSearchQuery(query, searchableText(item))) {
+      return false;
+    }
     return true;
   };
 }

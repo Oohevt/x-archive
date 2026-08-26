@@ -95,6 +95,7 @@ export interface ArchiveController {
   setFilters: (filters: ArchiveFilters) => void;
   setDateRange: (range: DateRangePreset) => void;
   setAuthorFilter: (author: { id: string; name: string } | null) => void;
+  setSearch: (search: string) => void;
   /** 当前作者筛选的显示名，未筛选时为 null。 */
   authorName: string | null;
   /** 当前筛选下的条数，用于分页与结果提示。 */
@@ -164,7 +165,7 @@ export function useArchive(): ArchiveController {
 
   filtersRef.current = filters;
   const filtering = hasActiveFilters(filters);
-  const filterKey = `${filters.range ?? "all"}:${filters.authorId ?? ""}`;
+  const filterKey = `${filters.range ?? "all"}:${filters.authorId ?? ""}:${filters.search ?? ""}`;
   const pageCursor = filtering ? undefined : pageCursors[pageIndex];
   const pageKey = `${ownerId ?? ""}:${category}:${sortOrder}:${filterKey}:${pageIndex}:${pageCursor?.sortIndex ?? "start"}:${pageCursor?.id ?? "start"}`;
   const itemResult = useLiveQuery<
@@ -489,6 +490,16 @@ export function useArchive(): ArchiveController {
     [setFilters],
   );
 
+  const setSearch = useCallback(
+    (search: string) => {
+      const next = { ...filtersRef.current };
+      if (search.trim()) next.search = search;
+      else delete next.search;
+      setFilters(next);
+    },
+    [setFilters],
+  );
+
   const setDateRange = useCallback(
     (range: DateRangePreset) => {
       setFilters({ ...filtersRef.current, range });
@@ -635,6 +646,7 @@ export function useArchive(): ArchiveController {
     setFilters,
     setDateRange,
     setAuthorFilter,
+    setSearch,
     authorName,
     visibleCount,
     items,

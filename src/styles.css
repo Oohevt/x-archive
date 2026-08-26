@@ -1809,3 +1809,66 @@ a:focus-visible {
   outline: 2px solid var(--accent-hover);
   outline-offset: 2px;
 }
+
+/* 归档内搜索。占据顶栏中段，比放进操作区更容易被找到。 */
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 420px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--divider);
+  border-radius: 12px;
+  color: var(--text-tertiary);
+  transition: border-color 120ms ease;
+}
+
+.search-box:focus-within {
+  border-color: var(--accent-hover);
+  color: var(--text-secondary);
+}
+
+.search-box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+.search-box input::placeholder {
+  color: var(--text-tertiary);
+}
+
+/* Safari 的原生清除按钮与自绘的重复。 */
+.search-box input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.search-box__clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.search-box__clear:hover {
+  color: var(--text-primary);
+}
+
+@media (max-width: 900px) {
+  .search-box { flex-basis: 100%; max-width: none; order: 3; }
+}

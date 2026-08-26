@@ -15,6 +15,7 @@ export function ArchiveWorkspace({
   filters,
   setDateRange,
   setAuthorFilter,
+  setSearch,
   authorName,
   visibleCount,
   items,
@@ -68,6 +69,8 @@ export function ArchiveWorkspace({
           errorMessage={errorMessage}
           onConnect={() => void connect()}
           onSync={() => void sync()}
+          search={filters.search ?? ""}
+          onSearchChange={setSearch}
           dateRange={filters.range ?? "all"}
           onDateRangeChange={setDateRange}
           onSortOrderChange={setSortOrder}
@@ -80,6 +83,7 @@ export function ArchiveWorkspace({
           visibleCount={visibleCount}
           onClearAuthor={() => setAuthorFilter(null)}
           onClearRange={() => setDateRange("all")}
+          onClearSearch={() => setSearch("")}
         />
         <div className={`workspace__body workspace__body--${viewMode}`}>
           <ArchiveList

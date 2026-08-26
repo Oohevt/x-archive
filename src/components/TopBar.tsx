@@ -8,6 +8,7 @@ import {
 
 import type { ArchiveSortOrder } from "../data/db";
 import { DateRangeFilter } from "./DateRangeFilter";
+import { SearchBox } from "./SearchBox";
 import type { DateRangePreset } from "../data/filters";
 import type { ArchiveCategory, ViewMode } from "../shared/types";
 
@@ -30,6 +31,8 @@ interface TopBarProps {
   errorMessage: string | null;
   onConnect: () => void;
   onSync: () => void;
+  search: string;
+  onSearchChange: (next: string) => void;
   dateRange: DateRangePreset;
   onDateRangeChange: (next: DateRangePreset) => void;
   onSortOrderChange: (order: ArchiveSortOrder) => void;
@@ -49,6 +52,8 @@ export function TopBar({
   errorMessage,
   onConnect,
   onSync,
+  search,
+  onSearchChange,
   dateRange,
   onDateRangeChange,
   onSortOrderChange,
@@ -58,6 +63,8 @@ export function TopBar({
   return (
     <header className="topbar">
       <h1>{TITLES[category]}</h1>
+
+      <SearchBox value={search} onChange={onSearchChange} />
 
       <div className="topbar__actions">
         <span className="sync-status-copy">

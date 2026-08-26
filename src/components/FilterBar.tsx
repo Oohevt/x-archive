@@ -19,15 +19,18 @@ export function FilterBar({
   visibleCount,
   onClearAuthor,
   onClearRange,
+  onClearSearch,
 }: {
   filters: ArchiveFilters;
   authorName: string | null;
   visibleCount: number;
   onClearAuthor: () => void;
   onClearRange: () => void;
+  onClearSearch: () => void;
 }) {
   const rangeLabel = filters.range ? RANGE_LABELS[filters.range] : undefined;
-  if (!rangeLabel && !filters.authorId) return null;
+  const search = filters.search?.trim();
+  if (!rangeLabel && !filters.authorId && !search) return null;
 
   return (
     <div className="filter-bar" role="status">
@@ -42,6 +45,17 @@ export function FilterBar({
           aria-label={`取消作者筛选：${authorName ?? filters.authorId}`}
         >
           作者 · {authorName ?? filters.authorId}
+          <X size={14} strokeWidth={2.4} aria-hidden="true" />
+        </button>
+      ) : null}
+      {search ? (
+        <button
+          className="filter-chip"
+          type="button"
+          onClick={onClearSearch}
+          aria-label={`清空搜索：${search}`}
+        >
+          搜索 · {search}
           <X size={14} strokeWidth={2.4} aria-hidden="true" />
         </button>
       ) : null}

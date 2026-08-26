@@ -6,6 +6,7 @@ import {
   itemAuthorId,
   resolveDateRange,
 } from "../src/data/filters";
+import { searchableText } from "../src/data/filters";
 import type { ArchivedPost, ArchivedUser } from "../src/shared/types";
 
 // 2026-08-26 是周三，用它做基准能同时验证"周内"和"跨周"两种边界。
@@ -110,5 +111,69 @@ describe("hasActiveFilters", () => {
     expect(hasActiveFilters({ range: "all" })).toBe(false);
     expect(hasActiveFilters({ range: "thisWeek" })).toBe(true);
     expect(hasActiveFilters({ authorId: "a1" })).toBe(true);
+  });
+});
+
+describe("searchableText", () => {
+  it("推文搜正文、作者名与 handle，不只是正文", () => {
+    const text = searchableText({
+      category: "like",
+      text: "Clash 客户端上线了",
+      authorName: "花伤情犹在",
+      authorHandle: "Flowers_hurt",
+    } as ArchivedPost);
+    expect(text).toContain("Clash");
+    expect(text).toContain("花伤情犹在");
+    expect(text).toContain("Flowers_hurt");
+  });
+
+  it("引用推文的内容一并纳入", () => {
+    const text = searchableText({
+      category: "like",
+      text: "转",
+      authorName: "A",
+      authorHandle: "a",
+      quotedPost: { authorName: "B", text: "被引用的原文" },
+    } as ArchivedPost);
+    expect(text).toContain("被引用的原文");
+    expect(text).toContain("B");
+  });
+
+  it("用户搜昵称、handle 与简介", () => {
+    const text = searchableText({
+      category: "following",
+      name: "某人",
+      handle: "someone",
+      bio: "做前端的",
+    } as ArchivedUser);
+    expect(text).toContain("某人");
+    expect(text).toContain("someone");
+    expect(text).toContain("做前端的");
+  });
+});
+
+describe("搜索并入筛选", () => {
+  const post = {
+    category: "like",
+    createdAt: new Date(2026, 7, 25).getTime(),
+    authorId: "a1",
+    text: "Clash 客户端上线了",
+    authorName: "花伤情犹在",
+    authorHandle: "Flowers_hurt",
+  } as ArchivedPost;
+
+  it("空搜索词不算生效条件", () => {
+    expect(hasActiveFilters({ search: "   " })).toBe(false);
+    expect(compileFilters({ search: "  " }, WEDNESDAY)).toBeNull();
+  });
+
+  it("搜索与时间、作者是与关系", () => {
+    const match = compileFilters(
+      { search: "clash", authorId: "a1", range: "thisMonth" },
+      WEDNESDAY,
+    )!;
+    expect(match(post)).toBe(true);
+    expect(match({ ...post, authorId: "a2" })).toBe(false);
+    expect(match({ ...post, text: "别的内容", authorName: "x", authorHandle: "x" })).toBe(false);
   });
 });
