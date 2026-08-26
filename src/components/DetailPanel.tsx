@@ -41,18 +41,23 @@ interface DetailPanelProps {
 function RemoveAction({
   item,
   onRemove,
+  confirming,
+  onConfirmingChange,
+  showTrigger = true,
 }: {
   item: ArchiveItem;
   onRemove: (item: ArchiveItem) => Promise<void>;
+  confirming: boolean;
+  onConfirmingChange: (next: boolean) => void;
+  /** 点赞详情由互动栏的红心充当触发器，此处不再重复渲染按钮。 */
+  showTrigger?: boolean;
 }) {
   const copy = removeActionCopy(item.category);
-  const [confirming, setConfirming] = useState(false);
+  const setConfirming = onConfirmingChange;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // 切换到另一条内容时收起确认态，避免误触上一条留下的确认按钮。
   useEffect(() => {
-    setConfirming(false);
     setError(null);
   }, [item.id]);
 
@@ -66,16 +71,19 @@ function RemoveAction({
   }
 
   if (!confirming) {
+    if (!showTrigger && !error) return null;
     return (
       <div className="remove-action">
-        <button
-          className="remove-action__trigger"
-          type="button"
-          onClick={() => setConfirming(true)}
-        >
-          <Trash2 size={18} />
-          {copy.label}
-        </button>
+        {showTrigger ? (
+          <button
+            className="remove-action__trigger"
+            type="button"
+            onClick={() => setConfirming(true)}
+          >
+            <Trash2 size={18} />
+            {copy.label}
+          </button>
+        ) : null}
         {error ? (
           <p className="remove-action__error" role="alert">
             {error}
@@ -158,6 +166,13 @@ function TweetDetail({
   post: ArchivedPost;
   onRemove: (item: ArchiveItem) => Promise<void>;
 }) {
+  const [confirming, setConfirming] = useState(false);
+  const isLike = post.category === "like";
+  useEffect(() => setConfirming(false), [post.id]);
+
+  // 互动数是同步那一刻抓下来的快照，之后不会自动变化。
+  const metricsTitle = `互动数为 ${formatDate(post.archivedAt)} 同步时的快照`;
+
   return (
     <article className="tweet-detail">
       <header className="detail-author">
@@ -189,10 +204,24 @@ function TweetDetail({
         </div>
       ) : null}
 
-      <div className="metric-strip" aria-label="推文互动数据">
+      <div className="metric-strip" aria-label="推文互动数据" title={metricsTitle}>
         <span><MessageCircle /><i>回复</i><b>{formatCount(post.metrics.replies)}</b></span>
         <span><Repeat2 /><i>转发</i><b>{formatCount(post.metrics.reposts)}</b></span>
-        <span><Heart /><i>点赞</i><b>{formatCount(post.metrics.likes)}</b></span>
+        {isLike ? (
+          <button
+            className={`metric-strip__like${confirming ? " is-confirming" : ""}`}
+            type="button"
+            onClick={() => setConfirming(!confirming)}
+            aria-pressed
+            title="你赞过这条推文，点击取消点赞"
+          >
+            <Heart fill="currentColor" />
+            <i>点赞</i>
+            <b>{formatCount(post.metrics.likes)}</b>
+          </button>
+        ) : (
+          <span><Heart /><i>点赞</i><b>{formatCount(post.metrics.likes)}</b></span>
+        )}
         <span><BarChart3 /><i>浏览</i><b>{formatCount(post.metrics.views)}</b></span>
       </div>
 
@@ -205,7 +234,13 @@ function TweetDetail({
         <ExternalLink size={20} />
         在 X 中打开
       </a>
-      <RemoveAction item={post} onRemove={onRemove} />
+      <RemoveAction
+        item={post}
+        onRemove={onRemove}
+        confirming={confirming}
+        onConfirmingChange={setConfirming}
+        showTrigger={!isLike}
+      />
     </article>
   );
 }
@@ -217,6 +252,8 @@ function UserDetail({
   user: ArchivedUser;
   onRemove: (item: ArchiveItem) => Promise<void>;
 }) {
+  const [confirming, setConfirming] = useState(false);
+  useEffect(() => setConfirming(false), [user.id]);
   const bannerSource = safeImageUrl(user.bannerUrl);
   return (
     <article className="user-detail">
@@ -269,7 +306,12 @@ function UserDetail({
         <ExternalLink size={20} />
         在 X 中打开
       </a>
-      <RemoveAction item={user} onRemove={onRemove} />
+      <RemoveAction
+        item={user}
+        onRemove={onRemove}
+        confirming={confirming}
+        onConfirmingChange={setConfirming}
+      />
     </article>
   );
 }

@@ -1720,3 +1720,35 @@ a:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .remove-action__spinner { animation: none; }
 }
+
+/* 点赞详情里，互动栏的红心即取消点赞的入口。填充态表示"你赞过这条"。 */
+.metric-strip__like {
+  display: inherit;
+  flex-direction: inherit;
+  align-items: inherit;
+  gap: inherit;
+  padding: 4px 8px;
+  margin: -4px -8px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  font: inherit;
+  color: #f4457c;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.metric-strip__like:hover {
+  background: rgba(244, 69, 124, 0.1);
+  border-color: rgba(244, 69, 124, 0.35);
+}
+
+.metric-strip__like.is-confirming {
+  background: rgba(244, 69, 124, 0.16);
+  border-color: rgba(244, 69, 124, 0.55);
+}
+
+.metric-strip__like i,
+.metric-strip__like b {
+  color: inherit;
+}
