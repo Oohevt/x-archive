@@ -1732,12 +1732,11 @@ a:focus-visible {
   color: var(--text-primary);
 }
 
-/* 聚焦时只让边框变色，与搜索框一致。 */
-.range-filter:focus-within {
-  border-color: var(--accent-hover);
-}
-
 /*
+ * 聚焦不改边框色：select 在点选之后仍持有焦点，边框会一直亮到点别处，
+ * 而下拉早已收起——那圈蓝边不再表达任何正在发生的事。边框只留给 hover
+ * 与 is-active（筛选真正生效）两种状态。
+ *
  * 焦点环只在键盘聚焦时出现，由组件判定并打上 data-keyboard-focus。
  * 不能用 :focus-visible：Chrome 对 <select> 在鼠标点击后也匹配它，
  * 与紧邻的排序按钮表现不一致。内描边沿用全站 button:focus-visible 的
