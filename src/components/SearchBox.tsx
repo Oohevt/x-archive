@@ -5,6 +5,14 @@ import { Search, X } from "lucide-react";
  * 归档内搜索。输入防抖 220ms 再提交：每敲一个字符都重跑一次全表扫描，
  * 上万条记录时输入会明显发涩。
  */
+const SEARCH_SYNTAX_HINT = [
+  "空格分隔：任一命中",
+  '"短语"：整体匹配',
+  "+词：必须包含",
+  "-词：排除",
+  "前缀*：按词首匹配",
+].join("\n");
+
 export function SearchBox({
   value,
   onChange,
@@ -31,8 +39,11 @@ export function SearchBox({
         ref={inputRef}
         type="search"
         value={draft}
-        placeholder="搜索归档　空格=任一　&quot;短语&quot;　+必须　-排除　前缀*"
+        placeholder="搜索归档"
+        // 语法写进占位符会被输入框截断，反而露出半截符号像是坏了。
+        title={SEARCH_SYNTAX_HINT}
         aria-label="搜索归档内容"
+        aria-describedby="search-syntax-hint"
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape" && draft) {
@@ -42,6 +53,9 @@ export function SearchBox({
           }
         }}
       />
+      <span id="search-syntax-hint" hidden>
+        {SEARCH_SYNTAX_HINT}
+      </span>
       {draft ? (
         <button
           className="search-box__clear"
