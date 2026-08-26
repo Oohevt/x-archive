@@ -1,6 +1,7 @@
 import {
   commitSyncPage,
   getActiveProfile,
+  getCategoryCounts,
   getSyncState,
   putSyncState,
 } from "../data/db";
@@ -269,6 +270,14 @@ async function syncCategory(
 
       const pageCount =
         category === "following" ? page.users.length : page.posts.length;
+      // 归档数量和 X 上显示的对不上时，只有逐页数据能区分三种成因：
+      // X 只发了这么多、X 发了重复条目、解析吃掉了条目。不打印任何
+      // 凭据或正文，只有计数与 cursor 走向。
+      console.info(
+        `[x-archive] ${category} 第 ${pageNumber + 1} 页：` +
+          `条目 ${page.sortIndexes.length}、入库 ${pageCount}、` +
+          `不可归档 ${page.unavailableCount}、累计 ${state.syncedCount + pageCount}`,
+      );
       const nextSyncedCount = state.syncedCount + pageCount;
       const nextUnavailableCount =
         (state.unavailableCount ?? 0) + page.unavailableCount;
@@ -320,6 +329,15 @@ async function syncCategory(
         });
         state = completedState;
         checkpoint = completedCheckpoint;
+        const stored = (await getCategoryCounts(profile.id))[category];
+        console.info(
+          `[x-archive] ${category} 同步结束：共 ${pageNumber + 1} 页、` +
+            `X 累计返回 ${nextSyncedCount} 条、本地实存 ${stored} 条、` +
+            `不可归档 ${nextUnavailableCount} 条` +
+            (stored < nextSyncedCount
+              ? `。差额 ${nextSyncedCount - stored} 条为 X 跨页重复返回`
+              : ""),
+        );
         await broadcast(state);
         return;
       }
