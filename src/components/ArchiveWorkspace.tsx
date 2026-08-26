@@ -1,3 +1,4 @@
+import { getViewModeAfterSelect } from "../hooks/archivePresentation";
 import type { ArchiveController } from "../hooks/useArchive";
 import { ArchiveList } from "./ArchiveList";
 import { DetailPanel } from "./DetailPanel";
@@ -41,7 +42,7 @@ export function ArchiveWorkspace({
 }: ArchiveController) {
   const selectFromCurrentView = (item: Parameters<typeof selectItem>[0]) => {
     selectItem(item);
-    if (viewMode === "gallery") setViewMode("preview");
+    setViewMode(getViewModeAfterSelect(viewMode));
   };
 
   return (

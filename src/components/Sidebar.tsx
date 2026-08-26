@@ -3,8 +3,8 @@ import { Bookmark, Database, Heart, UsersRound } from "lucide-react";
 import type { ArchiveCategory, CategoryCounts } from "../shared/types";
 
 const NAV_ITEMS = [
-  { category: "bookmark", label: "书签", Icon: Bookmark },
   { category: "like", label: "点赞", Icon: Heart },
+  { category: "bookmark", label: "书签", Icon: Bookmark },
   { category: "following", label: "关注", Icon: UsersRound },
 ] as const;
 
