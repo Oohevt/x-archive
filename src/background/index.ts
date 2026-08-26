@@ -9,6 +9,7 @@ import {
   configureSessionStorage,
   getAuthenticationStatus,
 } from "./auth";
+import { removeArchivedItem } from "./mutations";
 import {
   readSyncState,
   registerAppPort,
@@ -23,6 +24,7 @@ const REQUEST_TYPES = new Set<ExtensionRequest["type"]>([
   "sync:start",
   "sync:get-state",
   "app:open",
+  "item:remove",
 ]);
 
 function isExtensionRequest(value: unknown): value is ExtensionRequest {
@@ -83,6 +85,9 @@ async function handleRequest(
         return { ok: true, data: await readSyncState(request.category) };
       case "app:open":
         await openApplication();
+        return { ok: true, data: undefined };
+      case "item:remove":
+        await removeArchivedItem(request.category, request.entityId);
         return { ok: true, data: undefined };
     }
   } catch (error) {

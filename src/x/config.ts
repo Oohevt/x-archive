@@ -169,6 +169,46 @@ export const X_OPERATIONS: Record<ArchiveCategory, XOperationConfig> = {
   ),
 };
 
+/**
+ * 写操作。与读取不同，X 对这些请求一律要求真实的 x-client-transaction-id，
+ * 且它们在 X 侧不可撤销——调用方必须先向用户确认。
+ *
+ * 取关走 REST：X 至今没有把 unfollow 迁到 GraphQL，
+ * friendships/destroy.json 仍是网页端实际使用的接口。
+ */
+export const X_MUTATIONS = {
+  removeBookmark: {
+    kind: "graphql",
+    endpoint: `${GRAPHQL_BASE_URL}/Wlmlj2-xzyS1GN3a6cj-mQ/DeleteBookmark`,
+    queryId: "Wlmlj2-xzyS1GN3a6cj-mQ",
+  },
+  removeLike: {
+    kind: "graphql",
+    endpoint: `${GRAPHQL_BASE_URL}/ZYKSe-w7KEslx3JhSIk5LA/UnfavoriteTweet`,
+    queryId: "ZYKSe-w7KEslx3JhSIk5LA",
+  },
+  unfollow: {
+    kind: "rest",
+    endpoint: "https://x.com/i/api/1.1/friendships/destroy.json",
+  },
+} as const;
+
+/** friendships/destroy.json 要求网页端这一整套 include_* 开关。 */
+export const UNFOLLOW_FORM_FIELDS = [
+  "include_profile_interstitial_type=1",
+  "include_blocking=1",
+  "include_blocked_by=1",
+  "include_followed_by=1",
+  "include_want_retweets=1",
+  "include_mute_edge=1",
+  "include_can_dm=1",
+  "include_can_media_tag=1",
+  "include_ext_is_blue_verified=1",
+  "include_ext_verified_type=1",
+  "include_ext_profile_image_shape=1",
+  "skip_status=1",
+].join("&");
+
 export const X_HOME_URL = "https://x.com/";
 export const X_CONNECT_URL =
   "https://x.com/i/bookmarks?x-archive-connect=1";

@@ -10,7 +10,12 @@ export type ExtensionRequest =
   | { type: "auth:clear" }
   | { type: "sync:start"; category?: ArchiveCategory; full?: boolean }
   | { type: "sync:get-state"; category: ArchiveCategory }
-  | { type: "app:open" };
+  | { type: "app:open" }
+  /**
+   * 在 X 上取消收藏/点赞/关注。不可撤销，UI 必须先向用户确认。
+   * entityId：书签与点赞传 tweetId，关注传 userId。
+   */
+  | { type: "item:remove"; category: ArchiveCategory; entityId: string };
 
 export interface AuthStatusResponse {
   connected: boolean;

@@ -4,6 +4,8 @@ import type {
   AuthSession,
 } from "../shared/types";
 import {
+  UNFOLLOW_FORM_FIELDS,
+  X_MUTATIONS,
   X_PROFILE_ENDPOINTS,
   X_OPERATIONS,
   type XOperationConfig,
@@ -257,6 +259,103 @@ async function authenticatedJsonRequest(
     transactionIdGenerator.reset();
     return sendAuthenticatedRequest(url, session, true);
   }
+}
+
+/**
+ * 写操作。X 对 POST 一律要求真实签名，因此这里不复用只读路径的
+ * signed 选项，而是直接按方法生成。
+ */
+async function mutate(
+  endpoint: string,
+  session: AuthSession,
+  body: string,
+  contentType: string,
+): Promise<unknown> {
+  const url = new URL(endpoint);
+  let transactionId: string;
+  try {
+    transactionId = await transactionIdGenerator.generate("POST", url.pathname);
+  } catch (error) {
+    if (error instanceof TransactionIdError) throw error;
+    throw new TransactionIdError("无法生成 X 请求签名。", { cause: error });
+  }
+
+  let response: Response;
+  try {
+    response = await fetchWithTimeout(url, {
+      method: "POST",
+      headers: {
+        ...(requestHeaders(session, transactionId) as Record<string, string>),
+        "Content-Type": contentType,
+      },
+      body,
+      credentials: "include",
+      cache: "no-store",
+    });
+  } catch (error) {
+    throw new XRequestError("无法连接 X，请检查网络后重试。", 0, {
+      cause: error,
+    });
+  }
+
+  const payload = await parseResponseJson(response).catch(() => null);
+  throwForErrorCodes(payload, response.status);
+  if (!response.ok) {
+    if (response.status === 429) {
+      throw new XRequestError("X 请求频率受限，请稍后再试。", 429);
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new XRequestError("X 登录会话已失效，请重新连接账号。", response.status);
+    }
+    throw new XRequestError(`X 操作失败（HTTP ${response.status}）。`, response.status);
+  }
+  const graphError = graphqlErrorMessage(payload);
+  if (graphError) {
+    throw new XRequestError(`X 拒绝了本次操作：${graphError}`, response.status);
+  }
+  return payload;
+}
+
+function graphqlMutationBody(queryId: string, tweetId: string): string {
+  return JSON.stringify({ variables: { tweet_id: tweetId }, queryId });
+}
+
+export async function removeBookmark(
+  session: AuthSession,
+  tweetId: string,
+): Promise<void> {
+  const operation = X_MUTATIONS.removeBookmark;
+  await mutate(
+    operation.endpoint,
+    session,
+    graphqlMutationBody(operation.queryId, tweetId),
+    "application/json",
+  );
+}
+
+export async function removeLike(
+  session: AuthSession,
+  tweetId: string,
+): Promise<void> {
+  const operation = X_MUTATIONS.removeLike;
+  await mutate(
+    operation.endpoint,
+    session,
+    graphqlMutationBody(operation.queryId, tweetId),
+    "application/json",
+  );
+}
+
+export async function unfollowUser(
+  session: AuthSession,
+  userId: string,
+): Promise<void> {
+  await mutate(
+    X_MUTATIONS.unfollow.endpoint,
+    session,
+    `${UNFOLLOW_FORM_FIELDS}&user_id=${encodeURIComponent(userId)}`,
+    "application/x-www-form-urlencoded",
+  );
 }
 
 function timelineVariables(

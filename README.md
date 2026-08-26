@@ -19,7 +19,11 @@ npm install
 npm run dev
 ```
 
-普通 Vite 页面使用演示数据，用于界面调试。真实 X 会话和同步只能在已加载的扩展环境中运行。
+`npm run dev` 会持续把扩展写入 `dist` 并开启热重载：改动源码后扩展自动重新加载，
+不需要回到 `chrome://extensions` 手动点刷新。首次仍需按下节步骤加载一次 `dist`。
+
+归档页同时声明为 `options_ui`，crxjs 才会在开发模式下产出 `index.html`；
+只写在 `build.rollupOptions.input` 里的话，开发模式点扩展图标会 404。
 
 ## 构建与加载
 
@@ -27,6 +31,7 @@ npm run dev
 npm run check
 ```
 
+发布用的构建走上面这条命令；日常开发用 `npm run dev` 即可。
 然后在 Chrome 中打开 `chrome://extensions`：
 
 1. 打开“开发者模式”。
@@ -41,6 +46,7 @@ npm run check
 - 归档内容只保存在扩展源的 IndexedDB 中。
 - X 认证请求头只保存在 `chrome.storage.session`，浏览器退出后失效。
 - 扩展不会保存 X 密码、Cookie 或支付信息。
+- 取消收藏、取消点赞、取消关注会直接改动 X 账号，且 X 侧无法撤销。三者都要求二次确认，并在 X 返回成功之后才删除本地归档。
 - 权限范围限定为 `x.com`、`api.x.com` 和 X 官方静态资源域名 `abs.twimg.com`。
 
 ## 架构

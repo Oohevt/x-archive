@@ -37,6 +37,7 @@ export function ArchiveWorkspace({
   connect,
   sync,
   importTwillotLikes,
+  removeItem,
 }: ArchiveController) {
   const selectFromCurrentView = (item: Parameters<typeof selectItem>[0]) => {
     selectItem(item);
@@ -96,7 +97,12 @@ export function ArchiveWorkspace({
             onSync={() => void sync()}
           />
           {viewMode === "preview" ? (
-            <DetailPanel item={selectedItem} open={detailOpen} onClose={closeDetail} />
+            <DetailPanel
+              item={selectedItem}
+              open={detailOpen}
+              onClose={closeDetail}
+              onRemove={removeItem}
+            />
           ) : null}
         </div>
       </main>

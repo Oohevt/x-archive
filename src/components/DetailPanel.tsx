@@ -7,7 +7,9 @@ import {
   Image as ImageIcon,
   MapPin,
   MessageCircle,
+  Loader2,
   Repeat2,
+  Trash2,
   UserRoundPlus,
   UsersRound,
   X,
@@ -20,6 +22,7 @@ import type {
   MediaItem,
 } from "../shared/types";
 import { isArchivedUser } from "../shared/types";
+import { removeActionCopy } from "./removeAction";
 import { Avatar } from "./Avatar";
 import { formatCount, formatDate } from "./formatters";
 import { safeImageUrl } from "./safeImageUrl";
@@ -28,6 +31,97 @@ interface DetailPanelProps {
   item: ArchiveItem | null;
   open: boolean;
   onClose: () => void;
+  onRemove: (item: ArchiveItem) => Promise<void>;
+}
+
+/**
+ * 取消收藏/点赞/关注。这些操作会改动用户真实的 X 账号且无法撤销，
+ * 因此先点开确认再执行，而不是一击生效。
+ */
+function RemoveAction({
+  item,
+  onRemove,
+}: {
+  item: ArchiveItem;
+  onRemove: (item: ArchiveItem) => Promise<void>;
+}) {
+  const copy = removeActionCopy(item.category);
+  const [confirming, setConfirming] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // 切换到另一条内容时收起确认态，避免误触上一条留下的确认按钮。
+  useEffect(() => {
+    setConfirming(false);
+    setError(null);
+  }, [item.id]);
+
+  if (pending) {
+    return (
+      <p className="remove-action remove-action--pending" role="status">
+        <Loader2 size={18} className="remove-action__spinner" />
+        {copy.pending}…
+      </p>
+    );
+  }
+
+  if (!confirming) {
+    return (
+      <div className="remove-action">
+        <button
+          className="remove-action__trigger"
+          type="button"
+          onClick={() => setConfirming(true)}
+        >
+          <Trash2 size={18} />
+          {copy.label}
+        </button>
+        {error ? (
+          <p className="remove-action__error" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="remove-action remove-action--confirming">
+      <span className="remove-action__question">{copy.confirm}</span>
+      <span className="remove-action__hint">此操作会同步到 X，无法撤销。</span>
+      <div className="remove-action__buttons">
+        <button
+          className="remove-action__confirm"
+          type="button"
+          onClick={() => {
+            setPending(true);
+            setError(null);
+            void onRemove(item)
+              .catch((reason: unknown) => {
+                setError(
+                  reason instanceof Error
+                    ? reason.message
+                    : `${copy.label}失败，请重试。`,
+                );
+              })
+              .finally(() => {
+                setPending(false);
+                setConfirming(false);
+              });
+          }}
+        >
+          {copy.label}
+        </button>
+        <button
+          className="remove-action__cancel"
+          type="button"
+          onClick={() => setConfirming(false)}
+        >
+          返回
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function MediaTile({ media }: { media: MediaItem }) {
@@ -57,7 +151,13 @@ function MediaTile({ media }: { media: MediaItem }) {
   );
 }
 
-function TweetDetail({ post }: { post: ArchivedPost }) {
+function TweetDetail({
+  post,
+  onRemove,
+}: {
+  post: ArchivedPost;
+  onRemove: (item: ArchiveItem) => Promise<void>;
+}) {
   return (
     <article className="tweet-detail">
       <header className="detail-author">
@@ -105,11 +205,18 @@ function TweetDetail({ post }: { post: ArchivedPost }) {
         <ExternalLink size={20} />
         在 X 中打开
       </a>
+      <RemoveAction item={post} onRemove={onRemove} />
     </article>
   );
 }
 
-function UserDetail({ user }: { user: ArchivedUser }) {
+function UserDetail({
+  user,
+  onRemove,
+}: {
+  user: ArchivedUser;
+  onRemove: (item: ArchiveItem) => Promise<void>;
+}) {
   const bannerSource = safeImageUrl(user.bannerUrl);
   return (
     <article className="user-detail">
@@ -162,11 +269,17 @@ function UserDetail({ user }: { user: ArchivedUser }) {
         <ExternalLink size={20} />
         在 X 中打开
       </a>
+      <RemoveAction item={user} onRemove={onRemove} />
     </article>
   );
 }
 
-export function DetailPanel({ item, open, onClose }: DetailPanelProps) {
+export function DetailPanel({
+  item,
+  open,
+  onClose,
+  onRemove,
+}: DetailPanelProps) {
   const panelRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const [isNarrow, setIsNarrow] = useState(() =>
@@ -244,7 +357,11 @@ export function DetailPanel({ item, open, onClose }: DetailPanelProps) {
         <X size={22} />
       </button>
       {item ? (
-        isArchivedUser(item) ? <UserDetail user={item} /> : <TweetDetail post={item} />
+        isArchivedUser(item) ? (
+          <UserDetail user={item} onRemove={onRemove} />
+        ) : (
+          <TweetDetail post={item} onRemove={onRemove} />
+        )
       ) : (
         <div className="detail-empty">
           <ImageIcon size={30} />

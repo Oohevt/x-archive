@@ -1621,3 +1621,102 @@ a:focus-visible {
     transform: scale(0.78);
   }
 }
+
+/* 取消收藏 / 点赞 / 关注。默认收敛，确认态才强调危险性。 */
+.remove-action {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.18));
+}
+
+.remove-action__trigger,
+.remove-action__confirm,
+.remove-action__cancel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.remove-action__trigger {
+  align-self: flex-start;
+  background: transparent;
+  border-color: rgba(148, 163, 184, 0.28);
+  color: var(--text-muted, #94a3b8);
+}
+
+.remove-action__trigger:hover {
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #f87171;
+}
+
+.remove-action--confirming {
+  gap: 6px;
+}
+
+.remove-action__question {
+  font-size: 14px;
+  font-weight: 600;
+  color: #f87171;
+}
+
+.remove-action__hint {
+  font-size: 12.5px;
+  color: var(--text-muted, #94a3b8);
+}
+
+.remove-action__buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.remove-action__confirm {
+  background: #dc2626;
+  color: #fff;
+}
+
+.remove-action__confirm:hover {
+  background: #b91c1c;
+}
+
+.remove-action__cancel {
+  background: transparent;
+  border-color: rgba(148, 163, 184, 0.28);
+  color: var(--text-muted, #94a3b8);
+}
+
+.remove-action--pending {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--text-muted, #94a3b8);
+}
+
+.remove-action__spinner {
+  animation: remove-action-spin 900ms linear infinite;
+}
+
+.remove-action__error {
+  font-size: 13px;
+  color: #f87171;
+}
+
+@keyframes remove-action-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .remove-action__spinner { animation: none; }
+}

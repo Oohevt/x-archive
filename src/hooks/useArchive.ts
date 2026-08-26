@@ -27,6 +27,7 @@ import type {
   SyncState,
   ViewMode,
 } from "../shared/types";
+import { removeActionEntityId } from "../components/removeAction";
 import { getDefaultArchiveViewMode } from "./archivePresentation";
 import {
   createCategorySyncRequest,
@@ -109,6 +110,7 @@ export interface ArchiveController {
   connect: () => Promise<void>;
   sync: () => Promise<void>;
   importTwillotLikes: (file: File) => Promise<void>;
+  removeItem: (item: ArchiveItem) => Promise<void>;
 }
 
 export function useArchive(): ArchiveController {
@@ -521,6 +523,24 @@ export function useArchive(): ArchiveController {
     }
   }, [isImporting, profile]);
 
+  /**
+   * 在 X 上取消收藏/点赞/关注，成功后本地记录由后台删除。抛出的错误交给
+   * 详情面板就地显示——它比全局错误条更贴近用户刚点的那个按钮。
+   */
+  const removeItem = useCallback(
+    async (item: ArchiveItem) => {
+      const response = await sendExtensionMessage<undefined>({
+        type: "item:remove",
+        category: item.category,
+        entityId: removeActionEntityId(item),
+      });
+      if (!response.ok) throw new Error(response.error);
+      setSelectedId(null);
+      setDetailOpen(false);
+    },
+    [],
+  );
+
   return {
     category,
     setCategory,
@@ -556,5 +576,6 @@ export function useArchive(): ArchiveController {
     connect,
     sync,
     importTwillotLikes,
+    removeItem,
   };
 }

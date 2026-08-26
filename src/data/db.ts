@@ -381,6 +381,17 @@ export async function sweepRecordsMissingSince(
     .delete();
 }
 
+/** 删除一条归档记录。X 侧操作成功后调用，让本地立刻反映结果。 */
+export async function deleteArchivedItem(
+  ownerId: string,
+  category: ArchiveCategory,
+  entityId: string,
+): Promise<void> {
+  const id = `${ownerId}:${category === "following" ? "following" : category}:${entityId}`;
+  if (category === "following") await archiveDb.users.delete(id);
+  else await archiveDb.posts.delete(id);
+}
+
 /** Clears one X account without touching any other locally archived account. */
 export async function clearOwnerData(ownerId: string): Promise<void> {
   await archiveDb.transaction(

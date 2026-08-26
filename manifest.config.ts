@@ -15,6 +15,13 @@ export default defineManifest({
   action: {
     default_title: "打开 X Archive",
   },
+  // 归档页同时声明为 options_ui，crxjs 才会在 vite dev 下处理并产出
+  // index.html。只写在 build.rollupOptions.input 里的话，开发模式下
+  // chrome.runtime.getURL("index.html") 会 404，热重载等于用不了。
+  options_ui: {
+    page: "index.html",
+    open_in_tab: true,
+  },
   background: {
     service_worker: "src/background/index.ts",
     type: "module",
