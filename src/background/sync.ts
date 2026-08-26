@@ -13,7 +13,12 @@ import type {
   AuthSession,
   SyncState,
 } from "../shared/types";
-import { requestTimelinePage, XRequestError } from "../x/client";
+import {
+  readLatestRateLimit,
+  requestTimelinePage,
+  XRequestError,
+} from "../x/client";
+import { pageIntervalMs } from "../x/rateLimit";
 import {
   SYNC_PAGE_SIZE,
   syncProtocolRevision,
@@ -34,11 +39,6 @@ import {
 const ALL_CATEGORIES: ArchiveCategory[] = ["bookmark", "like", "following"];
 const CHECKPOINT_PREFIX = "v1:";
 const MAX_PAGES_PER_RUN = 10_000;
-/**
- * X 会对短时间内的连续 GraphQL 翻页限流。此前页与页之间零间隔连发，
- * 几十页就足以触发 429，同步停在半途。这个间隔换取的是能跑完。
- */
-const PAGE_INTERVAL_MS = 1_000;
 const MAX_RUN_TIME_MS = 30 * 60 * 1_000;
 
 interface SyncCheckpoint {
@@ -291,7 +291,11 @@ async function syncCategory(
       if (!(await authContextIsCurrent(session, profile.id))) {
         throw new Error("检测到 X 账号已切换，本次同步已安全停止。");
       }
-      if (pageNumber > 0) await wait(PAGE_INTERVAL_MS);
+      // 间隔按 X 回报的剩余配额动态决定：宽裕时全速，接近耗尽时自动
+      // 减速，而不是所有归档一律等固定时长。
+      if (pageNumber > 0) {
+        await wait(pageIntervalMs(readLatestRateLimit(), Date.now()));
+      }
       const payload = await requestTimelinePage(
         category,
         session,

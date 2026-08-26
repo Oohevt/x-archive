@@ -54,7 +54,10 @@ Tweet 从 `tweet_results.result` 解包；`TweetWithVisibilityResults` 继续取
 - `404` 且请求带真实 transaction 签名：视为签名过期，重建后重试一次；
   仍失败则按协议变更上报。身份探测路径用 `404` 依次尝试备用端点，
   不适用此规则，故不声明 `signed`。
-- `429`：记录 rate-limit reset，停止当前同步。
+- `429`：记录 rate-limit reset，停止当前同步，并在错误文案中给出还要等多久。
+- 翻页间隔由 `x-rate-limit-remaining` 与 `x-rate-limit-reset` 决定：配额宽裕
+  时取下限，接近耗尽时把剩余请求摊到窗口结束前。不要改回固定间隔——固定值
+  对小归档是白等，对大归档又不够慢。
 - 解析不到 timeline：返回明确协议错误，不得写入“同步完成”。
 - 每批写入必须幂等，主键包含 `ownerId + category + entityId`。
 

@@ -25,7 +25,7 @@ import { isArchivedUser } from "../shared/types";
 import { removeActionCopy } from "./removeAction";
 import { Avatar } from "./Avatar";
 import { formatCount, formatDate } from "./formatters";
-import { safeImageUrl } from "./safeImageUrl";
+import { safeImageUrl, sizedImageUrl } from "./safeImageUrl";
 
 interface DetailPanelProps {
   item: ArchiveItem | null;
@@ -86,7 +86,7 @@ function RemoveAction({
 }
 
 function MediaTile({ media }: { media: MediaItem }) {
-  const source = safeImageUrl(media.previewUrl) ?? safeImageUrl(media.url);
+  const source = sizedImageUrl(media.previewUrl, "medium") ?? sizedImageUrl(media.url, "medium");
   return (
     <div className={`media-tile media-tile--${media.type}`}>
       <span className="media-tile__fallback" aria-hidden="true">
@@ -99,6 +99,7 @@ function MediaTile({ media }: { media: MediaItem }) {
           width={media.width || 1200}
           height={media.height || 675}
           loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={(event) => {
             event.currentTarget.hidden = true;
@@ -223,7 +224,7 @@ function UserDetail({
   user: ArchivedUser;
   onRemove: (item: ArchiveItem) => Promise<void>;
 }) {
-  const bannerSource = safeImageUrl(user.bannerUrl);
+  const bannerSource = sizedImageUrl(user.bannerUrl, "medium");
   return (
     <article className="user-detail">
       {bannerSource ? (
@@ -233,6 +234,8 @@ function UserDetail({
             alt=""
             width={1200}
             height={400}
+            loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             onError={(event) => {
               event.currentTarget.hidden = true;

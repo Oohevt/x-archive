@@ -18,7 +18,7 @@ import type {
 import { isArchivedUser } from "../shared/types";
 import { Avatar } from "./Avatar";
 import { formatCount, formatDate } from "./formatters";
-import { safeImageUrl } from "./safeImageUrl";
+import { safeImageUrl, sizedImageUrl } from "./safeImageUrl";
 
 interface ArchiveListProps {
   category: ArchiveCategory;
@@ -136,7 +136,7 @@ function GalleryPost({
   onSelect: () => void;
 }) {
   const firstMedia = post.media[0];
-  const mediaSource = safeImageUrl(firstMedia?.previewUrl) ?? safeImageUrl(firstMedia?.url);
+  const mediaSource = sizedImageUrl(firstMedia?.previewUrl, "small") ?? sizedImageUrl(firstMedia?.url, "small");
   const mediaLabel = firstMedia?.type === "video"
     ? "视频"
     : firstMedia?.type === "gif"
@@ -159,6 +159,7 @@ function GalleryPost({
             width={firstMedia?.width || 1200}
             height={firstMedia?.height || 900}
             loading="lazy"
+          decoding="async"
             referrerPolicy="no-referrer"
             onError={(event) => {
               event.currentTarget.hidden = true;

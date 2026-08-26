@@ -1648,17 +1648,13 @@ a:focus-visible {
 }
 
 .detail-action .is-spinning {
-  animation: remove-action-spin 900ms linear infinite;
+  animation: spin 900ms linear infinite;
 }
 
 .remove-action__error {
   margin-top: 10px;
   font-size: 13px;
   color: #f87171;
-}
-
-@keyframes remove-action-spin {
-  to { transform: rotate(360deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1702,5 +1698,5 @@ a:focus-visible {
 }
 
 .metric-strip__like .is-spinning {
-  animation: remove-action-spin 900ms linear infinite;
+  animation: spin 900ms linear infinite;
 }

@@ -18,6 +18,7 @@ export function Avatar({ src, name, size = "md" }: AvatarProps) {
           width={size === "lg" ? 84 : size === "md" ? 52 : 40}
           height={size === "lg" ? 84 : size === "md" ? 52 : 40}
           loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={(event) => {
             event.currentTarget.hidden = true;

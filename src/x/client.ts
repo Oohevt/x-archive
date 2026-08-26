@@ -19,6 +19,10 @@ import {
   readLimitedText,
 } from "./limits";
 import {
+  parseRateLimit,
+  type RateLimitSnapshot,
+} from "./rateLimit";
+import {
   TransactionIdError,
   transactionIdGenerator,
 } from "./transaction";
@@ -55,6 +59,13 @@ export class XRequestError extends Error {
 interface XGraphqlError {
   message?: unknown;
   code?: unknown;
+}
+
+let latestRateLimit: RateLimitSnapshot | null = null;
+
+/** 最近一次 X 响应回报的配额，供同步决定翻页间隔。 */
+export function readLatestRateLimit(): RateLimitSnapshot | null {
+  return latestRateLimit;
 }
 
 function queryString(values: Record<string, unknown>): string {
@@ -197,6 +208,7 @@ async function sendAuthenticatedRequest(
       cause: error,
     });
   }
+  latestRateLimit = parseRateLimit(response.headers) ?? latestRateLimit;
   if (!response.ok) {
     if (response.status === 429) {
       const resetAt = rateLimitResetAt(response);
