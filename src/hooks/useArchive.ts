@@ -144,7 +144,7 @@ export function useArchive(): ArchiveController {
   const ownerId = profile?.id ?? null;
 
   const pageCursor = pageCursors[pageIndex];
-  const pageKey = `${ownerId ?? ""}:${category}:${sortOrder}:${pageIndex}:${pageCursor?.createdAt ?? "start"}:${pageCursor?.id ?? "start"}`;
+  const pageKey = `${ownerId ?? ""}:${category}:${sortOrder}:${pageIndex}:${pageCursor?.sortIndex ?? "start"}:${pageCursor?.id ?? "start"}`;
   const itemResult = useLiveQuery<
     PagedItemsResult,
     PagedItemsResult

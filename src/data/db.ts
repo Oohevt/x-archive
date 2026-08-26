@@ -96,8 +96,6 @@ export const archiveDb = new XArchiveDB();
 
 const LOWEST_STRING_KEY = "";
 const HIGHEST_STRING_KEY = "\uffff";
-const LOWEST_TIMESTAMP_KEY = 0;
-const HIGHEST_TIMESTAMP_KEY = Number.MAX_SAFE_INTEGER;
 
 function positiveInteger(value: number | undefined, fallback: number): number {
   if (value === undefined || !Number.isFinite(value)) {
@@ -112,21 +110,21 @@ async function getPosts(
   options: CategoryPageOptions,
 ): Promise<ArchivedPost[]> {
   const { cursor, sortOrder = "newest" } = options;
-  const index = archiveDb.posts.where("[ownerId+category+createdAt+id]");
-  const lowestKey: [string, "bookmark" | "like", number, string] = [
+  const index = archiveDb.posts.where("[ownerId+category+sortIndex+id]");
+  const lowestKey: [string, "bookmark" | "like", string, string] = [
     ownerId,
     category,
-    LOWEST_TIMESTAMP_KEY,
+    LOWEST_STRING_KEY,
     LOWEST_STRING_KEY,
   ];
-  const highestKey: [string, "bookmark" | "like", number, string] = [
+  const highestKey: [string, "bookmark" | "like", string, string] = [
     ownerId,
     category,
-    HIGHEST_TIMESTAMP_KEY,
+    HIGHEST_STRING_KEY,
     HIGHEST_STRING_KEY,
   ];
-  const cursorKey: [string, "bookmark" | "like", number, string] | null = cursor
-    ? [ownerId, category, cursor.createdAt, cursor.id]
+  const cursorKey: [string, "bookmark" | "like", string, string] | null = cursor
+    ? [ownerId, category, cursor.sortIndex, cursor.id]
     : null;
 
   let collection = sortOrder === "oldest"
@@ -179,10 +177,12 @@ async function getUsers(
 }
 
 /**
- * Reads one category page in publication-time order. The final item's
- * createdAt and id form an exclusive cursor for the next page, preventing
- * equal timestamps from being skipped at a page boundary. Following users
- * retain X timeline order because "oldest tweet" does not apply to accounts.
+ * 按 X 时间线顺序读取一页，也就是收藏/点赞的先后顺序，与 x.com 上看到的
+ * 一致。此前书签与点赞按推文发布时间排序，导致新点赞一条旧推文时它被插到
+ * 列表中间——数量涨了，顶部却没有变化，看起来像没同步到。
+ *
+ * 末条的 sortIndex 与 id 构成下一页的排他游标，相同 sortIndex 不会在翻页
+ * 边界被跳过。
  */
 export async function getCategoryItems(
   ownerId: string,

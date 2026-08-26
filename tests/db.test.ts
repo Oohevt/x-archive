@@ -122,7 +122,7 @@ describe("XArchiveDB", () => {
     ]);
   });
 
-  it("paginates newest posts by createdAt with a stable id tie-breaker", async () => {
+  it("按 X 时间线顺序翻页，并以 id 作为稳定的并列打破项", async () => {
     await upsertPosts([
       post("owner-a", "bookmark", "1", "0001", undefined, 1_000),
       post("owner-a", "bookmark", "2", "0003", undefined, 3_000),
@@ -509,5 +509,46 @@ describe("sweepRecordsMissingSince", () => {
       sweepRecordsMissingSince(OWNER, "following", Number.NaN),
     ).resolves.toBe(0);
     await expect(archiveDb.users.count()).resolves.toBe(1);
+  });
+});
+
+describe("点赞列表按点赞顺序排列", () => {
+  const OWNER = "owner-order";
+
+  it("新点赞的旧推文排在最前，而不是按发布时间沉到中间", async () => {
+    // 用户在 X 上点赞一条 2024 年的旧推文：它在时间线顶部，sortIndex 最大，
+    // 但 createdAt 最小。按发布时间排会沉到列表中段，看起来像没同步到。
+    await archiveDb.posts.bulkPut([
+      post(OWNER, "like", "recent-tweet", "900", "近期推文", 1_700_000_000_000),
+      post(OWNER, "like", "older-tweet", "800", "较早推文", 1_600_000_000_000),
+      post(OWNER, "like", "just-liked-old", "999", "刚点赞的旧推文", 1_400_000_000_000),
+    ]);
+
+    const page = await getCategoryItems(OWNER, "like", { limit: 10 });
+
+    expect(page.map((item) => item.sortIndex)).toEqual(["999", "900", "800"]);
+    expect((page[0] as ArchivedPost).text).toBe("刚点赞的旧推文");
+  });
+
+  it("翻页游标用 sortIndex，不会在边界跳条目", async () => {
+    await archiveDb.posts.bulkPut(
+      ["500", "400", "300", "200"].map((sortIndex) =>
+        post(OWNER, "like", `t-${sortIndex}`, sortIndex),
+      ),
+    );
+
+    const first = await getCategoryItems(OWNER, "like", { limit: 2 });
+    const last = first.at(-1)!;
+    const second = await getCategoryItems(OWNER, "like", {
+      limit: 2,
+      cursor: {
+        sortIndex: last.sortIndex,
+        createdAt: last.createdAt,
+        id: last.id,
+      },
+    });
+
+    expect(first.map((i) => i.sortIndex)).toEqual(["500", "400"]);
+    expect(second.map((i) => i.sortIndex)).toEqual(["300", "200"]);
   });
 });
