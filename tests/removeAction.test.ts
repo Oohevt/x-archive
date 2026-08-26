@@ -13,10 +13,9 @@ describe("removeActionCopy", () => {
     expect(removeActionCopy("following").label).toBe("取消关注");
   });
 
-  it("走底部按钮的两类保留确认文案", () => {
-    // 取消点赞由互动栏红心一击生效，不经过 RemoveAction。
-    for (const category of ["bookmark", "following"] as const) {
-      expect(removeActionCopy(category).confirm).toMatch(/确认/);
+  it("每个分类都有执行中的文案", () => {
+    for (const category of ["bookmark", "like", "following"] as const) {
+      expect(removeActionCopy(category).pending).toMatch(/^正在/);
     }
   });
 });

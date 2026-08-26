@@ -35,8 +35,8 @@ interface DetailPanelProps {
 }
 
 /**
- * 取消收藏/点赞/关注。这些操作会改动用户真实的 X 账号且无法撤销，
- * 因此先点开确认再执行，而不是一击生效。
+ * 取消收藏 / 取消关注。一击生效，与互动栏的红心以及 x.com 的行为一致。
+ * 请求期间禁用并转为加载态，失败信息就地显示在按钮下方。
  */
 function RemoveAction({
   item,
@@ -46,81 +46,42 @@ function RemoveAction({
   onRemove: (item: ArchiveItem) => Promise<void>;
 }) {
   const copy = removeActionCopy(item.category);
-  const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // 切换到另一条内容时收起确认态，避免误触上一条留下的确认按钮。
-  useEffect(() => {
-    setConfirming(false);
-    setError(null);
-  }, [item.id]);
-
-  if (pending) {
-    return (
-      <p className="remove-action remove-action--pending" role="status">
-        <Loader2 size={18} className="remove-action__spinner" />
-        {copy.pending}…
-      </p>
-    );
-  }
-
-  if (!confirming) {
-    return (
-      <div className="remove-action">
-        <button
-          className="remove-action__trigger"
-          type="button"
-          onClick={() => setConfirming(true)}
-        >
-          <Trash2 size={18} />
-          {copy.label}
-        </button>
-        {error ? (
-          <p className="remove-action__error" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </div>
-    );
-  }
+  useEffect(() => setError(null), [item.id]);
 
   return (
-    <div className="remove-action remove-action--confirming">
-      <span className="remove-action__question">{copy.confirm}</span>
-      <span className="remove-action__hint">此操作会同步到 X，无法撤销。</span>
-      <div className="remove-action__buttons">
-        <button
-          className="remove-action__confirm"
-          type="button"
-          onClick={() => {
-            setPending(true);
-            setError(null);
-            void onRemove(item)
-              .catch((reason: unknown) => {
-                setError(
-                  reason instanceof Error
-                    ? reason.message
-                    : `${copy.label}失败，请重试。`,
-                );
-              })
-              .finally(() => {
-                setPending(false);
-                setConfirming(false);
-              });
-          }}
-        >
-          {copy.label}
-        </button>
-        <button
-          className="remove-action__cancel"
-          type="button"
-          onClick={() => setConfirming(false)}
-        >
-          返回
-        </button>
-      </div>
-    </div>
+    <>
+      <button
+        className="detail-action detail-action--remove"
+        type="button"
+        disabled={pending}
+        onClick={() => {
+          setPending(true);
+          setError(null);
+          void onRemove(item)
+            .catch((reason: unknown) => {
+              setError(
+                reason instanceof Error ? reason.message : `${copy.label}失败，请重试。`,
+              );
+            })
+            .finally(() => setPending(false));
+        }}
+      >
+        {pending ? (
+          <Loader2 size={20} className="is-spinning" />
+        ) : (
+          <Trash2 size={20} />
+        )}
+        {pending ? copy.pending : copy.label}
+      </button>
+      {error ? (
+        <p className="remove-action__error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -234,21 +195,23 @@ function TweetDetail({
         <span><BarChart3 /><i>浏览</i><b>{formatCount(post.metrics.views)}</b></span>
       </div>
 
-      <a
-        className="external-link"
-        href={`https://x.com/${encodeURIComponent(post.authorHandle)}/status/${encodeURIComponent(post.tweetId)}`}
-        target="_blank"
-        rel="noreferrer"
-      >
-        <ExternalLink size={20} />
-        在 X 中打开
-      </a>
+      <div className="detail-actions">
+        <a
+          className="detail-action"
+          href={`https://x.com/${encodeURIComponent(post.authorHandle)}/status/${encodeURIComponent(post.tweetId)}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <ExternalLink size={20} />
+          在 X 中打开
+        </a>
+        {isLike ? null : <RemoveAction item={post} onRemove={onRemove} />}
+      </div>
       {unlikeError ? (
         <p className="remove-action__error" role="alert">
           {unlikeError}
         </p>
       ) : null}
-      {isLike ? null : <RemoveAction item={post} onRemove={onRemove} />}
     </article>
   );
 }
@@ -303,16 +266,18 @@ function UserDetail({
         <span><Heart /><b>{formatCount(user.likesCount)}</b><i>点赞</i></span>
       </div>
 
-      <a
-        className="external-link"
-        href={`https://x.com/${encodeURIComponent(user.handle)}`}
-        target="_blank"
-        rel="noreferrer"
-      >
-        <ExternalLink size={20} />
-        在 X 中打开
-      </a>
-      <RemoveAction item={user} onRemove={onRemove} />
+      <div className="detail-actions">
+        <a
+          className="detail-action"
+          href={`https://x.com/${encodeURIComponent(user.handle)}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <ExternalLink size={20} />
+          在 X 中打开
+        </a>
+        <RemoveAction item={user} onRemove={onRemove} />
+      </div>
     </article>
   );
 }
