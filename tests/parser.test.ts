@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   BOOKMARK_FEATURES,
-  syncPageSize,
+  SYNC_PAGE_SIZE,
   syncProtocolRevision,
   X_OPERATIONS,
   X_PROFILE_ENDPOINTS,
@@ -466,10 +466,9 @@ describe("X protocol config", () => {
     expect(BOOKMARK_FEATURES.responsive_web_jetfuel_frame).toBe(true);
   });
 
-  it("点赞同步使用 Twillot 已验证的 20 条分页并生成独立协议版本", () => {
-    expect(syncPageSize("like", true)).toBe(20);
-    expect(syncPageSize("like", false)).toBe(20);
-    expect(syncPageSize("bookmark", true)).toBe(100);
+  it("三条时间线统一使用 Twillot 验证过的 20 条分页", () => {
+    // count 偏大时 X 会提前给出终止 cursor，同步"成功"结束在半途。
+    expect(SYNC_PAGE_SIZE).toBe(20);
     expect(syncProtocolRevision("like")).toContain(
       "Ov0pT_9__tQmK-XIzOf7pQ",
     );

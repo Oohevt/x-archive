@@ -13,7 +13,7 @@ import type {
 } from "../shared/types";
 import { requestTimelinePage, XRequestError } from "../x/client";
 import {
-  syncPageSize,
+  SYNC_PAGE_SIZE,
   syncProtocolRevision,
 } from "../x/config";
 import { parseTimelinePage } from "../x/parser";
@@ -232,7 +232,7 @@ async function syncCategory(
   };
   await saveAndBroadcast(state);
 
-  const pageSize = syncPageSize(category, full);
+  const pageSize = SYNC_PAGE_SIZE;
   const seenCursors = new Set<string>();
   const startedAt = Date.now();
   if (checkpoint.apiCursor) seenCursors.add(checkpoint.apiCursor);

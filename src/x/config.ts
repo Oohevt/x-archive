@@ -187,21 +187,16 @@ export const X_PROFILE_ENDPOINTS = {
   },
 } as const;
 
-export const FULL_SYNC_PAGE_SIZE = 100;
-export const INCREMENTAL_SYNC_PAGE_SIZE = 20;
-
 /**
- * Twillot deliberately requests Likes in batches of 20 even during a full
- * sync. Larger batches can yield an echoed cursor before the actual end of
- * the Likes timeline, which makes an otherwise resumable archive look done.
+ * X 的这几条时间线在 count 偏大时会提前给出终止 cursor：请求 100 条只回
+ * 一部分，随后的 cursor 直接指向空页，同步于是"成功"结束在半途——数量
+ * 对不上，却没有任何报错。此前只对点赞打了补丁，关注和书签仍用 100，
+ * 结果关注列表停在 70/82。
+ *
+ * Twillot 的九个时间线调用点无一例外都用 20。这里跟随该值：多花几次请求
+ * 换取拿全，正确性优先于速度。
  */
-export function syncPageSize(
-  category: ArchiveCategory,
-  full: boolean,
-): number {
-  if (category === "like") return 20;
-  return full ? FULL_SYNC_PAGE_SIZE : INCREMENTAL_SYNC_PAGE_SIZE;
-}
+export const SYNC_PAGE_SIZE = 20;
 
 /**
  * Persist the remote query contract with each checkpoint. A changed Likes
@@ -209,5 +204,5 @@ export function syncPageSize(
  * not safe to resume against a different query id or page size.
  */
 export function syncProtocolRevision(category: ArchiveCategory): string {
-  return `${category}:${X_OPERATIONS[category].queryId}:page-size:${syncPageSize(category, true)}`;
+  return `${category}:${X_OPERATIONS[category].queryId}:page-size:${SYNC_PAGE_SIZE}`;
 }
