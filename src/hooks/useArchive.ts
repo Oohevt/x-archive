@@ -26,7 +26,11 @@ import type {
   ViewMode,
 } from "../shared/types";
 import { removeActionEntityId } from "../components/removeAction";
-import { getDefaultArchiveViewMode } from "./archivePresentation";
+import {
+  enterPreview,
+  getDefaultArchiveViewMode,
+  leavePreview,
+} from "./archivePresentation";
 import {
   createCategorySyncRequest,
   formatCategorySyncProgress,
@@ -112,7 +116,7 @@ export interface ArchiveController {
 export function useArchive(): ArchiveController {
   const isExtension = isExtensionRuntimeAvailable();
   const [category, setCategoryState] = useState<ArchiveCategory>("like");
-  const [viewMode, setViewMode] = useState<ViewMode>(() =>
+  const [viewMode, setViewModeState] = useState<ViewMode>(() =>
     getDefaultArchiveViewMode("like"),
   );
   const [sortOrder, setSortOrderState] = useState<ArchiveSortOrder>("newest");
@@ -128,6 +132,8 @@ export function useArchive(): ArchiveController {
   const [isRequestingSync, setIsRequestingSync] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const authRequestRef = useRef(0);
+  /** 因选中而自动切到预览之前的视图，收起预览时用于回退。 */
+  const viewModeBeforePreviewRef = useRef<ViewMode | null>(null);
 
   const storedProfile = useLiveQuery<
     AccountProfile | null,
@@ -416,12 +422,45 @@ export function useArchive(): ArchiveController {
     setPageCursors([undefined]);
   }, []);
 
-  const selectItem = useCallback((item: ArchiveItem) => {
-    setSelectedId(item.id);
-    setDetailOpen(true);
+  /**
+   * 手动切换视图会作废已记住的来路：用户自己选定了当前视图，之后收起预览
+   * 不应再把他跳回更早之前的那个。
+   */
+  const setViewMode = useCallback((mode: ViewMode) => {
+    viewModeBeforePreviewRef.current = null;
+    setViewModeState(mode);
   }, []);
 
-  const closeDetail = useCallback(() => setDetailOpen(false), []);
+  /**
+   * 收起预览，回到进入预览之前的视图。
+   *
+   * 只有"因为选中而自动切到预览"的情况才需要回退：关注分类默认就是预览，
+   * 此时没有来路，收起后应留在原地而不是被踢到列表。
+   */
+  const closeDetail = useCallback(() => {
+    setDetailOpen(false);
+    // 在更新函数之外计算：StrictMode 会重复执行 updater，在里面改 ref
+    // 会把记住的来路清掉，回退就失效了。
+    const next = leavePreview(viewMode, viewModeBeforePreviewRef.current);
+    viewModeBeforePreviewRef.current = next.remembered;
+    setViewModeState(next.viewMode);
+  }, [viewMode]);
+
+  const selectItem = useCallback(
+    (item: ArchiveItem) => {
+      // 再次点击当前选中项即收起预览，与"点击进入"互为反向操作。
+      if (selectedId === item.id && detailOpen) {
+        closeDetail();
+        return;
+      }
+      setSelectedId(item.id);
+      setDetailOpen(true);
+      const next = enterPreview(viewMode, viewModeBeforePreviewRef.current);
+      viewModeBeforePreviewRef.current = next.remembered;
+      setViewModeState(next.viewMode);
+    },
+    [closeDetail, detailOpen, selectedId, viewMode],
+  );
   const previousPage = useCallback(() => {
     setPageIndex((index) => Math.max(0, index - 1));
     setSelectedId(null);

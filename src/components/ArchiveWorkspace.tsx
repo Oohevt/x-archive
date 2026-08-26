@@ -1,4 +1,3 @@
-import { getViewModeAfterSelect } from "../hooks/archivePresentation";
 import type { ArchiveController } from "../hooks/useArchive";
 import { ArchiveList } from "./ArchiveList";
 import { DetailPanel } from "./DetailPanel";
@@ -38,11 +37,6 @@ export function ArchiveWorkspace({
   sync,
   removeItem,
 }: ArchiveController) {
-  const selectFromCurrentView = (item: Parameters<typeof selectItem>[0]) => {
-    selectItem(item);
-    setViewMode(getViewModeAfterSelect(viewMode));
-  };
-
   return (
     <div className="app-shell">
       <Sidebar
@@ -87,7 +81,7 @@ export function ArchiveWorkspace({
             connected={connected}
             isExtension={isExtension}
             isSyncing={isSyncing}
-            onSelect={selectFromCurrentView}
+            onSelect={selectItem}
             onPreviousPage={previousPage}
             onNextPage={nextPage}
             onConnect={() => void connect()}
