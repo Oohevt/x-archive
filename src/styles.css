@@ -1732,10 +1732,20 @@ a:focus-visible {
   color: var(--text-primary);
 }
 
+/* 聚焦时只让边框变色，与搜索框一致。 */
 .range-filter:focus-within {
   border-color: var(--accent-hover);
-  outline: 2px solid color-mix(in oklab, var(--accent-hover) 45%, transparent);
-  outline-offset: 1px;
+}
+
+/*
+ * 焦点环只在键盘聚焦时出现，由组件判定并打上 data-keyboard-focus。
+ * 不能用 :focus-visible：Chrome 对 <select> 在鼠标点击后也匹配它，
+ * 与紧邻的排序按钮表现不一致。内描边沿用全站 button:focus-visible 的
+ * 做法，避免在圆角边框外再套一圈。
+ */
+.range-filter[data-keyboard-focus] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .range-filter.is-active {
