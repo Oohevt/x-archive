@@ -1788,6 +1788,13 @@ a:focus-visible {
   appearance: none;
   font: inherit;
   cursor: pointer;
+  /*
+   * 必须显式关掉：appearance: none 不会去掉焦点环，而全局的焦点样式只
+   * 覆盖 button 与 a。select 在这里铺满整个控件，它的原生焦点环看起来
+   * 就是一圈亮蓝边框——正是本控件反复出现的那圈多余线框。
+   * 可访问的替代指示由容器的 data-keyboard-focus 提供。
+   */
+  outline: none;
 }
 
 .range-filter__input option {
