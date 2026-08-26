@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { fetchAuthenticatedProfile } from "../src/x/client";
+import { fetchAuthenticatedProfile, requestTimelinePage } from "../src/x/client";
 import { transactionIdGenerator } from "../src/x/transaction";
 import type { AuthSession } from "../src/shared/types";
 
@@ -85,5 +85,89 @@ describe("fetchAuthenticatedProfile", () => {
       /verify_credentials x\.com=HTTP 404；verify_credentials api\.x\.com=HTTP 404；account\/settings=200且仅有handle；UserByScreenName=HTTP 404/,
     );
     expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("requestTimelinePage 的签名自愈", () => {
+  const timelinePayload = {
+    data: { bookmark_timeline_v2: { timeline: { instructions: [] } } },
+  };
+
+  function jsonResponse(body: unknown): Response {
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+
+  it("404 时重建 transaction 签名并重试一次即成功", async () => {
+    const generate = vi
+      .spyOn(transactionIdGenerator, "generate")
+      .mockResolvedValueOnce("stale-id")
+      .mockResolvedValueOnce("fresh-id");
+    const reset = vi.spyOn(transactionIdGenerator, "reset");
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("", { status: 404 }))
+      .mockResolvedValueOnce(jsonResponse(timelinePayload));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      requestTimelinePage("bookmark", session, "42", "", 20),
+    ).resolves.toEqual(timelinePayload);
+
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(generate).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const retryHeaders = new Headers(
+      (fetchMock.mock.calls[1]?.[1] as RequestInit).headers,
+    );
+    expect(retryHeaders.get("x-client-transaction-id")).toBe("fresh-id");
+  });
+
+  it("重试后仍是 404 时只重试一次并报告协议变更", async () => {
+    vi.spyOn(transactionIdGenerator, "generate").mockResolvedValue("fixture-id");
+    const reset = vi.spyOn(transactionIdGenerator, "reset");
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response("", { status: 404 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      requestTimelinePage("like", session, "42", "", 20),
+    ).rejects.toThrow(/重建请求签名后仍然失败/);
+
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("非 404 的失败不触发重建，直接上报", async () => {
+    vi.spyOn(transactionIdGenerator, "generate").mockResolvedValue("fixture-id");
+    const reset = vi.spyOn(transactionIdGenerator, "reset");
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response("", { status: 429 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      requestTimelinePage("following", session, "42", "", 20),
+    ).rejects.toThrow(/频率受限/);
+
+    expect(reset).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("身份探测的 404 不算签名失效，不额外重试", async () => {
+    vi.spyOn(transactionIdGenerator, "generate").mockResolvedValue("fixture-id");
+    const reset = vi.spyOn(transactionIdGenerator, "reset");
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response("", { status: 404 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchAuthenticatedProfile(session)).rejects.toThrow();
+
+    expect(reset).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

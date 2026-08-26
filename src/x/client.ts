@@ -98,9 +98,18 @@ function graphqlErrorMessage(payload: unknown): string | null {
   return `${message}${code}`;
 }
 
-async function authenticatedJsonRequest(
+interface RequestOptions {
+  /**
+   * 请求依赖 x-client-transaction-id。X 对签名过期和接口不存在都回 404，
+   * 只有带签名的请求才可以把 404 解读为签名失效并重建重试。
+   */
+  signed?: boolean;
+}
+
+async function sendAuthenticatedRequest(
   url: URL,
   session: AuthSession,
+  signatureRebuilt: boolean,
 ): Promise<unknown> {
   let transactionId: string;
   try {
@@ -140,6 +149,12 @@ async function authenticatedJsonRequest(
         response.status,
       );
     }
+    if (response.status === 404 && signatureRebuilt) {
+      throw new XRequestError(
+        "X 接口返回 404：重建请求签名后仍然失败，X 可能已更新内部接口。",
+        404,
+      );
+    }
     throw new XRequestError(
       `X 请求失败（HTTP ${response.status}）。`,
       response.status,
@@ -151,6 +166,26 @@ async function authenticatedJsonRequest(
     throw new XRequestError(`X GraphQL 返回错误：${graphError}`, response.status);
   }
   return payload;
+}
+
+async function authenticatedJsonRequest(
+  url: URL,
+  session: AuthSession,
+  options: RequestOptions = {},
+): Promise<unknown> {
+  try {
+    return await sendAuthenticatedRequest(url, session, false);
+  } catch (error) {
+    const staleSignature =
+      options.signed === true &&
+      error instanceof XRequestError &&
+      error.status === 404;
+    if (!staleSignature) throw error;
+    // 缓存的 challenge 取自上一次 x.com 前端版本。丢掉它重建一次，
+    // 避免用户为了一次前端发版重装扩展。只重试一次，失败即上报协议变更。
+    transactionIdGenerator.reset();
+    return sendAuthenticatedRequest(url, session, true);
+  }
 }
 
 function timelineVariables(
@@ -211,6 +246,7 @@ export async function requestTimelinePage(
   return authenticatedJsonRequest(
     timelineUrl(X_OPERATIONS[category], ownerId, cursor, count),
     session,
+    { signed: true },
   );
 }
 
