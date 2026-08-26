@@ -94,6 +94,9 @@ export interface ArchiveController {
   filters: ArchiveFilters;
   setFilters: (filters: ArchiveFilters) => void;
   setDateRange: (range: DateRangePreset) => void;
+  setAuthorFilter: (author: { id: string; name: string } | null) => void;
+  /** 当前作者筛选的显示名，未筛选时为 null。 */
+  authorName: string | null;
   /** 当前筛选下的条数，用于分页与结果提示。 */
   visibleCount: number;
   items: ArchiveItem[];
@@ -132,6 +135,7 @@ export function useArchive(): ArchiveController {
   );
   const [sortOrder, setSortOrderState] = useState<ArchiveSortOrder>("newest");
   const [filters, setFiltersState] = useState<ArchiveFilters>({});
+  const [authorName, setAuthorName] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pageIndex, setPageIndex] = useState(0);
   const [pageCursors, setPageCursors] = useState<
@@ -444,6 +448,13 @@ export function useArchive(): ArchiveController {
   const setCategory = useCallback((nextCategory: ArchiveCategory) => {
     setCategoryState(nextCategory);
     setViewMode(getDefaultArchiveViewMode(nextCategory));
+    // 作者筛选跨分类没有意义，换分类时一并清掉。
+    setFiltersState((current) => {
+      const next = { ...current };
+      delete next.authorId;
+      return next;
+    });
+    setAuthorName(null);
     setSelectedId(null);
     setDetailOpen(false);
     setPageIndex(0);
@@ -458,6 +469,25 @@ export function useArchive(): ArchiveController {
     setPageIndex(0);
     setPageCursors([undefined]);
   }, []);
+
+  /**
+   * 只看某个作者。传 null 取消。作者名一并记下：筛选条上要显示是谁，
+   * 而结果集里未必还有该作者的记录可供反查（比如又叠加了时间范围）。
+   */
+  const setAuthorFilter = useCallback(
+    (author: { id: string; name: string } | null) => {
+      const next = { ...filtersRef.current };
+      if (author) {
+        next.authorId = author.id;
+        setAuthorName(author.name);
+      } else {
+        delete next.authorId;
+        setAuthorName(null);
+      }
+      setFilters(next);
+    },
+    [setFilters],
+  );
 
   const setDateRange = useCallback(
     (range: DateRangePreset) => {
@@ -604,6 +634,8 @@ export function useArchive(): ArchiveController {
     filters,
     setFilters,
     setDateRange,
+    setAuthorFilter,
+    authorName,
     visibleCount,
     items,
     currentPage: pageIndex + 1,

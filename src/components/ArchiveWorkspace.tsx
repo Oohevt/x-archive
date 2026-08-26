@@ -1,5 +1,6 @@
 import type { ArchiveController } from "../hooks/useArchive";
 import { ArchiveList } from "./ArchiveList";
+import { FilterBar } from "./FilterBar";
 import { DetailPanel } from "./DetailPanel";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
@@ -13,6 +14,9 @@ export function ArchiveWorkspace({
   setSortOrder,
   filters,
   setDateRange,
+  setAuthorFilter,
+  authorName,
+  visibleCount,
   items,
   currentPage,
   totalPages,
@@ -70,6 +74,13 @@ export function ArchiveWorkspace({
           onViewModeChange={setViewMode}
         />
 
+        <FilterBar
+          filters={filters}
+          authorName={authorName}
+          visibleCount={visibleCount}
+          onClearAuthor={() => setAuthorFilter(null)}
+          onClearRange={() => setDateRange("all")}
+        />
         <div className={`workspace__body workspace__body--${viewMode}`}>
           <ArchiveList
             category={category}
@@ -97,6 +108,7 @@ export function ArchiveWorkspace({
               open={detailOpen}
               onClose={closeDetail}
               onRemove={removeItem}
+              onFilterByAuthor={setAuthorFilter}
             />
           ) : null}
         </div>

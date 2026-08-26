@@ -1751,3 +1751,61 @@ a:focus-visible {
 @media (max-width: 1100px) {
   .range-filter__label { display: none; }
 }
+
+/* 生效中的筛选条件。摆出来并允许逐条取消，避免"结果变少了"看着像丢数据。 */
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--divider);
+}
+
+.filter-bar__count {
+  color: var(--text-tertiary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--accent-hover);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent-hover);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.filter-chip:hover {
+  background: color-mix(in oklab, var(--accent-hover) 14%, transparent);
+}
+
+/* 作者名兼作筛选入口，视觉上仍是标题而非按钮。 */
+.author-filter-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  border-radius: 4px;
+}
+
+.author-filter-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.author-filter-link:focus-visible {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 2px;
+}

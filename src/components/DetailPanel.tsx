@@ -32,6 +32,7 @@ interface DetailPanelProps {
   open: boolean;
   onClose: () => void;
   onRemove: (item: ArchiveItem) => Promise<void>;
+  onFilterByAuthor: (author: { id: string; name: string }) => void;
 }
 
 /**
@@ -116,9 +117,11 @@ function MediaTile({ media }: { media: MediaItem }) {
 function TweetDetail({
   post,
   onRemove,
+  onFilterByAuthor,
 }: {
   post: ArchivedPost;
   onRemove: (item: ArchiveItem) => Promise<void>;
+  onFilterByAuthor: (author: { id: string; name: string }) => void;
 }) {
   const isLike = post.category === "like";
   const [unliking, setUnliking] = useState(false);
@@ -134,7 +137,16 @@ function TweetDetail({
         <Avatar src={post.authorAvatarUrl} name={post.authorName} size="lg" />
         <div>
           <h2>
-            {post.authorName}
+            <button
+              className="author-filter-link"
+              type="button"
+              onClick={() =>
+                onFilterByAuthor({ id: post.authorId, name: post.authorName })
+              }
+              title={`只看 ${post.authorName} 的内容`}
+            >
+              {post.authorName}
+            </button>
             {post.authorVerified ? <span className="verified-mark">✓</span> : null}
           </h2>
           <p>@{post.authorHandle} · {formatDate(post.createdAt)}</p>
@@ -290,6 +302,7 @@ export function DetailPanel({
   open,
   onClose,
   onRemove,
+  onFilterByAuthor,
 }: DetailPanelProps) {
   const panelRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -371,7 +384,11 @@ export function DetailPanel({
         isArchivedUser(item) ? (
           <UserDetail user={item} onRemove={onRemove} />
         ) : (
-          <TweetDetail post={item} onRemove={onRemove} />
+          <TweetDetail
+            post={item}
+            onRemove={onRemove}
+            onFilterByAuthor={onFilterByAuthor}
+          />
         )
       ) : (
         <div className="detail-empty">
