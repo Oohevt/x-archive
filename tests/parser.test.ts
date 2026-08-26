@@ -542,3 +542,133 @@ describe("X transaction id", () => {
     }
   });
 });
+
+describe("视频清晰度变体", () => {
+  function videoPayload(variants: Array<{ url: string; bitrate: number; content_type: string }>) {
+    return {
+      data: {
+        bookmark_timeline_v2: {
+          timeline: {
+            instructions: [
+              {
+                type: "TimelineAddEntries",
+                entries: [
+                  {
+                    entryId: "tweet-1",
+                    sortIndex: "1000",
+                    content: {
+                      entryType: "TimelineTimelineItem",
+                      itemContent: {
+                        itemType: "TimelineTweet",
+                        tweet_results: {
+                          result: {
+                            __typename: "Tweet",
+                            rest_id: "1",
+                            core: {
+                              user_results: {
+                                result: {
+                                  __typename: "User",
+                                  rest_id: "9",
+                                  legacy: { screen_name: "a", name: "A" },
+                                },
+                              },
+                            },
+                            legacy: {
+                              full_text: "video",
+                              created_at: "Wed Aug 26 00:00:00 +0000 2026",
+                              extended_entities: {
+                                media: [
+                                  {
+                                    id_str: "m1",
+                                    type: "video",
+                                    media_url_https: "https://pbs.twimg.com/x.jpg",
+                                    video_info: { variants },
+                                  },
+                                ],
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    };
+  }
+
+  const mp4 = (h: number, bitrate: number) => ({
+    url: `https://video.twimg.com/ext/vid/avc1/${h * 16 / 9 | 0}x${h}/v.mp4`,
+    bitrate,
+    content_type: "video/mp4",
+  });
+
+  it("按码率降序保留全部清晰度，并用分辨率命名", () => {
+    const page = parseTimelinePage(
+      videoPayload([mp4(360, 632000), mp4(1080, 10368000), mp4(720, 2176000)]),
+      "owner",
+      "bookmark",
+    );
+    const media = page.posts[0].media[0];
+    expect(media.variants?.map((v) => v.label)).toEqual(["1080p", "720p", "360p"]);
+    expect(media.url).toBe(media.variants?.[0].url);
+  });
+
+  it("默认播放源仍是码率最高的那一档", () => {
+    const page = parseTimelinePage(
+      videoPayload([mp4(360, 632000), mp4(1080, 10368000)]),
+      "owner",
+      "bookmark",
+    );
+    expect(page.posts[0].media[0].url).toContain("1080");
+  });
+
+  it("同一清晰度只保留最高码率的一档，菜单里不出现两个 720p", () => {
+    const page = parseTimelinePage(
+      videoPayload([mp4(720, 2176000), mp4(720, 832000), mp4(360, 632000)]),
+      "owner",
+      "bookmark",
+    );
+    const variants = page.posts[0].media[0].variants;
+    expect(variants?.map((v) => v.label)).toEqual(["720p", "360p"]);
+    // 保留的是同标签里码率更高的那一条。
+    expect(variants?.[0].bitrate).toBe(2176000);
+  });
+
+  it("去重后只剩一档时同样不写入 variants", () => {
+    const page = parseTimelinePage(
+      videoPayload([mp4(720, 2176000), mp4(720, 832000)]),
+      "owner",
+      "bookmark",
+    );
+    expect(page.posts[0].media[0].variants).toBeUndefined();
+  });
+
+  it("只有一档时不写入 variants，播放器不必显示只有一个选项的菜单", () => {
+    const page = parseTimelinePage(
+      videoPayload([mp4(720, 2176000)]),
+      "owner",
+      "bookmark",
+    );
+    expect(page.posts[0].media[0].variants).toBeUndefined();
+  });
+
+  it("忽略非 mp4 的变体，浏览器播不了 m3u8", () => {
+    const page = parseTimelinePage(
+      videoPayload([
+        { url: "https://video.twimg.com/x.m3u8", bitrate: 0, content_type: "application/x-mpegURL" },
+        mp4(720, 2176000),
+        mp4(360, 632000),
+      ]),
+      "owner",
+      "bookmark",
+    );
+    const variants = page.posts[0].media[0].variants;
+    expect(variants?.every((v) => v.url.endsWith(".mp4"))).toBe(true);
+    expect(variants).toHaveLength(2);
+  });
+});

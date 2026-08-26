@@ -243,6 +243,14 @@ export const SYNC_PAGE_SIZE = 20;
  * contract must be replayed from the beginning once; its previous cursor is
  * not safe to resume against a different query id or page size.
  */
+/**
+ * 归档记录的字段版本。当解析结果的结构发生变化——而非远端契约变化——时
+ * 递增它，已存记录会在下次同步时全量重放并补上新字段。
+ *
+ * 2: media.variants，用于视频画质切换。
+ */
+const ARCHIVE_SCHEMA_REVISION = 2;
+
 export function syncProtocolRevision(category: ArchiveCategory): string {
-  return `${category}:${X_OPERATIONS[category].queryId}:page-size:${SYNC_PAGE_SIZE}`;
+  return `${category}:${X_OPERATIONS[category].queryId}:page-size:${SYNC_PAGE_SIZE}:schema:${ARCHIVE_SCHEMA_REVISION}`;
 }

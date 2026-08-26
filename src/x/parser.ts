@@ -4,6 +4,7 @@ import type {
   ArchivedPost,
   ArchivedUser,
   MediaItem,
+  VideoVariant,
 } from "../shared/types";
 
 type UnknownRecord = Record<string, unknown>;
@@ -205,13 +206,36 @@ function userFromTweet(tweet: UnknownRecord): UnknownRecord | null {
   return unwrapUserResult(at(tweet, "core", "user_results", "result"));
 }
 
-function chooseVideoUrl(media: UnknownRecord): string {
-  const variants = array(at(media, "video_info", "variants"))
+/**
+ * X 把分辨率写在 mp4 的 URL 路径里，例如 .../vid/avc1/1280x720/xxx.mp4。
+ * 用高度命名比码率直观——没人知道 2176000 bps 是什么清晰度。
+ */
+function variantLabel(url: string, bitrate: number): string {
+  const match = /\/(\d{2,5})x(\d{2,5})\//.exec(url);
+  if (match) return `${match[2]}p`;
+  if (bitrate > 0) return `${Math.round(bitrate / 1000)}kbps`;
+  return "未知";
+}
+
+function videoVariants(media: UnknownRecord): VideoVariant[] {
+  const seen = new Set<string>();
+  return array(at(media, "video_info", "variants"))
     .map(record)
     .filter((variant): variant is UnknownRecord => variant !== null)
     .filter((variant) => string(variant.content_type) === "video/mp4")
-    .sort((left, right) => number(right.bitrate) - number(left.bitrate));
-  return firstString(variants[0]?.url, media.media_url_https, media.media_url);
+    .map((variant) => ({
+      url: string(variant.url),
+      bitrate: number(variant.bitrate),
+    }))
+    .filter((variant) => variant.url !== "")
+    .sort((left, right) => right.bitrate - left.bitrate)
+    .flatMap((variant) => {
+      const label = variantLabel(variant.url, variant.bitrate);
+      // 同一清晰度只保留码率最高的一档，菜单里不出现两个 "720p"。
+      if (seen.has(label)) return [];
+      seen.add(label);
+      return [{ ...variant, label }];
+    });
 }
 
 function parseMediaFromTweet(
@@ -241,7 +265,11 @@ function parseMediaFromTweet(
           ? "gif"
           : "image";
     const previewUrl = firstString(media.media_url_https, media.media_url);
-    const url = type === "image" ? previewUrl : chooseVideoUrl(media);
+    const variants = type === "image" ? [] : videoVariants(media);
+    const url =
+      type === "image"
+        ? previewUrl
+        : firstString(variants[0]?.url, media.media_url_https, media.media_url);
     if (!url) return [];
 
     return [
@@ -249,6 +277,7 @@ function parseMediaFromTweet(
         id: firstString(media.id_str, media.id, `${index}`),
         type,
         url,
+        variants: variants.length > 1 ? variants : undefined,
         previewUrl: previewUrl || undefined,
         width: number(at(media, "original_info", "width")) || undefined,
         height: number(at(media, "original_info", "height")) || undefined,

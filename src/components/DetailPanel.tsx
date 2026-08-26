@@ -22,6 +22,7 @@ import type {
   MediaItem,
 } from "../shared/types";
 import { isArchivedUser } from "../shared/types";
+import { reduceListboxKey } from "./listboxNavigation";
 import { removeActionCopy } from "./removeAction";
 import { Avatar } from "./Avatar";
 import { formatCount, formatDate } from "./formatters";
@@ -94,11 +95,30 @@ function RemoveAction({
  */
 function VideoTile({ media }: { media: MediaItem }) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const source = safeImageUrl(media.url);
+  const variants = media.variants ?? [];
+  const [variantIndex, setVariantIndex] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuState = { open: menuOpen, activeIndex: variantIndex };
+  const menuStateRef = useRef(menuState);
+  menuStateRef.current = menuState;
+
+  const source = safeImageUrl(variants[variantIndex]?.url ?? media.url);
   const poster = sizedImageUrl(media.previewUrl, "medium");
   // GIF 在 X 上就是无声循环自动播放的 mp4，保持一致；真正的视频交给用户
   // 决定何时播放——预览面板会随选中项切换，自动播放只会吵。
   const isGif = media.type === "gif";
+
+  useEffect(() => setVariantIndex(0), [media.id]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const container = videoRef.current?.parentElement;
+      if (!container?.contains(event.target as Node)) setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [menuOpen]);
 
   useEffect(() => {
     const element = videoRef.current;
@@ -112,8 +132,18 @@ function VideoTile({ media }: { media: MediaItem }) {
      */
     const sourceElement = element.querySelector("source");
     if (sourceElement && sourceElement.getAttribute("src") !== source) {
+      // 换清晰度时保住进度与播放状态，否则每切一次都跳回开头。
+      const resumeAt = element.currentTime;
+      const wasPlaying = !element.paused && !element.ended;
       sourceElement.setAttribute("src", source);
       element.load();
+      if (resumeAt > 0) {
+        const restore = () => {
+          element.currentTime = resumeAt;
+          if (wasPlaying) void element.play().catch(() => undefined);
+        };
+        element.addEventListener("loadedmetadata", restore, { once: true });
+      }
     }
 
     return () => {
@@ -130,22 +160,72 @@ function VideoTile({ media }: { media: MediaItem }) {
   if (!source) return null;
 
   return (
-    <video
-      ref={videoRef}
-      className="media-tile__video"
-      poster={poster}
-      controls={!isGif}
-      autoPlay={isGif}
-      muted={isGif}
-      loop={isGif}
-      playsInline
-      preload="metadata"
-      width={media.width || 1200}
-      height={media.height || 675}
-      aria-label={isGif ? "推文 GIF" : "推文视频"}
-    >
-      <source src={source} type="video/mp4" />
-    </video>
+    <>
+      <video
+        ref={videoRef}
+        className="media-tile__video"
+        poster={poster}
+        controls={!isGif}
+        autoPlay={isGif}
+        muted={isGif}
+        loop={isGif}
+        playsInline
+        preload="metadata"
+        width={media.width || 1200}
+        height={media.height || 675}
+        aria-label={isGif ? "推文 GIF" : "推文视频"}
+      >
+        <source src={source} type="video/mp4" />
+      </video>
+
+      {/* 只有一档时不显示菜单——没有可选项的选择器只是噪声。 */}
+      {variants.length > 1 && !isGif ? (
+        <div className={`quality-picker${menuOpen ? " is-open" : ""}`}>
+          <button
+            type="button"
+            className="quality-picker__trigger"
+            aria-haspopup="listbox"
+            aria-expanded={menuOpen}
+            aria-label={`视频画质，当前 ${variants[variantIndex].label}`}
+            onClick={() => setMenuOpen((previous) => !previous)}
+            onKeyDown={(event) => {
+              const action = reduceListboxKey(
+                menuStateRef.current,
+                event.key,
+                variants.length,
+              );
+              if (action.preventDefault) event.preventDefault();
+              menuStateRef.current = action.next;
+              setMenuOpen(action.next.open);
+              setVariantIndex(action.next.activeIndex);
+            }}
+          >
+            {variants[variantIndex].label}
+          </button>
+          {menuOpen ? (
+            <ul className="quality-picker__menu" role="listbox">
+              {variants.map((variant, index) => (
+                <li
+                  key={variant.url}
+                  role="option"
+                  aria-selected={index === variantIndex}
+                  className={`quality-picker__option${
+                    index === variantIndex ? " is-active" : ""
+                  }`}
+                  onPointerDown={(event) => {
+                    event.preventDefault();
+                    setVariantIndex(index);
+                    setMenuOpen(false);
+                  }}
+                >
+                  {variant.label}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+    </>
   );
 }
 

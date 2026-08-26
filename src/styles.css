@@ -1956,3 +1956,73 @@ a:focus-visible {
     margin: 0 14px;
   }
 }
+
+/* 画质选择。原生 <video> 单源播放器没有画质菜单，这一层浮在其上。 */
+.quality-picker {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+}
+
+.quality-picker__trigger {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid oklch(1 0 0 / 0.22);
+  border-radius: 8px;
+  background: oklch(0.1 0.004 250 / 0.72);
+  color: oklch(0.98 0 0);
+  font: inherit;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.quality-picker__trigger:hover,
+.quality-picker.is-open .quality-picker__trigger {
+  border-color: oklch(1 0 0 / 0.42);
+  background: oklch(0.14 0.004 250 / 0.88);
+}
+
+.quality-picker__menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 88px;
+  margin: 0;
+  padding: 5px;
+  list-style: none;
+  border: 1px solid oklch(1 0 0 / 0.16);
+  border-radius: 10px;
+  background: oklch(0.12 0.004 250 / 0.94);
+  box-shadow: 0 14px 32px oklch(0.03 0.01 250 / 0.6);
+  backdrop-filter: blur(10px);
+}
+
+.quality-picker__option {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 9px;
+  border-radius: 7px;
+  color: oklch(0.86 0 0);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.quality-picker__option:hover {
+  background: oklch(1 0 0 / 0.1);
+}
+
+.quality-picker__option.is-active {
+  color: var(--accent-hover);
+}
+
+/* 媒体格是画质菜单的定位参照。 */
+.media-tile--video,
+.media-tile--gif {
+  position: relative;
+}

@@ -2,10 +2,24 @@ export type ArchiveCategory = "bookmark" | "like" | "following";
 
 export type ViewMode = "list" | "preview" | "gallery";
 
+/** 单个清晰度。X 对同一段视频提供多档 mp4。 */
+export interface VideoVariant {
+  url: string;
+  bitrate: number;
+  /** 展示用标签，如 "1080p"。 */
+  label: string;
+}
+
 export interface MediaItem {
   id: string;
   type: "image" | "video" | "gif";
+  /** 默认播放源，即码率最高的那一档。 */
   url: string;
+  /**
+   * 全部可选清晰度，按码率降序。可选：早于该字段归档的记录不含它，
+   * 此时播放器退回单一 url，不显示画质菜单。
+   */
+  variants?: VideoVariant[];
   previewUrl?: string;
   width?: number;
   height?: number;
