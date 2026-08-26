@@ -984,7 +984,8 @@ a:focus-visible {
   border-bottom: 1px solid var(--divider);
 }
 
-.metric-strip > span {
+/* 单元格不挑元素类型：点赞那格是 button，其余是 span。 */
+.metric-strip > * {
   display: grid;
   grid-template-columns: 26px auto;
   grid-template-rows: auto auto;
@@ -994,7 +995,7 @@ a:focus-visible {
   color: var(--text-secondary);
 }
 
-.metric-strip > span + span {
+.metric-strip > * + * {
   border-left: 1px solid var(--divider);
 }
 
@@ -1721,34 +1722,41 @@ a:focus-visible {
   .remove-action__spinner { animation: none; }
 }
 
-/* 点赞详情里，互动栏的红心即取消点赞的入口。填充态表示"你赞过这条"。 */
+/* 点赞那一格即取消点赞的入口，填充红心表示"你赞过这条"。 */
 .metric-strip__like {
-  display: inherit;
-  flex-direction: inherit;
-  align-items: inherit;
-  gap: inherit;
-  padding: 4px 8px;
-  margin: -4px -8px;
-  border: 1px solid transparent;
-  border-radius: 10px;
+  padding: 0;
+  border: none;
   background: transparent;
   font: inherit;
   color: #f4457c;
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  border-radius: 10px;
+  transition: color 120ms ease, opacity 120ms ease;
 }
 
-.metric-strip__like:hover {
-  background: rgba(244, 69, 124, 0.1);
-  border-color: rgba(244, 69, 124, 0.35);
+.metric-strip__like:hover:not(:disabled) {
+  color: #ff6b9a;
 }
 
-.metric-strip__like.is-confirming {
-  background: rgba(244, 69, 124, 0.16);
-  border-color: rgba(244, 69, 124, 0.55);
+.metric-strip__like:focus-visible {
+  outline: 2px solid #f4457c;
+  outline-offset: 2px;
+}
+
+.metric-strip__like:disabled {
+  cursor: progress;
+  opacity: 0.55;
 }
 
 .metric-strip__like i,
 .metric-strip__like b {
   color: inherit;
+}
+
+.metric-strip__like svg {
+  animation: none;
+}
+
+.metric-strip__like .is-spinning {
+  animation: remove-action-spin 900ms linear infinite;
 }

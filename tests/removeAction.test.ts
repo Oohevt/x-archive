@@ -13,9 +13,9 @@ describe("removeActionCopy", () => {
     expect(removeActionCopy("following").label).toBe("取消关注");
   });
 
-  it("每个分类都有确认文案，不允许一击生效", () => {
-    // 这些操作会改动真实 X 账号且无法撤销。
-    for (const category of ["bookmark", "like", "following"] as const) {
+  it("走底部按钮的两类保留确认文案", () => {
+    // 取消点赞由互动栏红心一击生效，不经过 RemoveAction。
+    for (const category of ["bookmark", "following"] as const) {
       expect(removeActionCopy(category).confirm).toMatch(/确认/);
     }
   });

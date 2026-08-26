@@ -41,23 +41,18 @@ interface DetailPanelProps {
 function RemoveAction({
   item,
   onRemove,
-  confirming,
-  onConfirmingChange,
-  showTrigger = true,
 }: {
   item: ArchiveItem;
   onRemove: (item: ArchiveItem) => Promise<void>;
-  confirming: boolean;
-  onConfirmingChange: (next: boolean) => void;
-  /** 点赞详情由互动栏的红心充当触发器，此处不再重复渲染按钮。 */
-  showTrigger?: boolean;
 }) {
   const copy = removeActionCopy(item.category);
-  const setConfirming = onConfirmingChange;
+  const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // 切换到另一条内容时收起确认态，避免误触上一条留下的确认按钮。
   useEffect(() => {
+    setConfirming(false);
     setError(null);
   }, [item.id]);
 
@@ -71,19 +66,16 @@ function RemoveAction({
   }
 
   if (!confirming) {
-    if (!showTrigger && !error) return null;
     return (
       <div className="remove-action">
-        {showTrigger ? (
-          <button
-            className="remove-action__trigger"
-            type="button"
-            onClick={() => setConfirming(true)}
-          >
-            <Trash2 size={18} />
-            {copy.label}
-          </button>
-        ) : null}
+        <button
+          className="remove-action__trigger"
+          type="button"
+          onClick={() => setConfirming(true)}
+        >
+          <Trash2 size={18} />
+          {copy.label}
+        </button>
         {error ? (
           <p className="remove-action__error" role="alert">
             {error}
@@ -166,9 +158,10 @@ function TweetDetail({
   post: ArchivedPost;
   onRemove: (item: ArchiveItem) => Promise<void>;
 }) {
-  const [confirming, setConfirming] = useState(false);
   const isLike = post.category === "like";
-  useEffect(() => setConfirming(false), [post.id]);
+  const [unliking, setUnliking] = useState(false);
+  const [unlikeError, setUnlikeError] = useState<string | null>(null);
+  useEffect(() => setUnlikeError(null), [post.id]);
 
   // 互动数是同步那一刻抓下来的快照，之后不会自动变化。
   const metricsTitle = `互动数为 ${formatDate(post.archivedAt)} 同步时的快照`;
@@ -209,13 +202,29 @@ function TweetDetail({
         <span><Repeat2 /><i>转发</i><b>{formatCount(post.metrics.reposts)}</b></span>
         {isLike ? (
           <button
-            className={`metric-strip__like${confirming ? " is-confirming" : ""}`}
+            className="metric-strip__like"
             type="button"
-            onClick={() => setConfirming(!confirming)}
+            disabled={unliking}
+            onClick={() => {
+              setUnliking(true);
+              setUnlikeError(null);
+              void onRemove(post)
+                .catch((reason: unknown) => {
+                  setUnlikeError(
+                    reason instanceof Error ? reason.message : "取消点赞失败，请重试。",
+                  );
+                })
+                .finally(() => setUnliking(false));
+            }}
             aria-pressed
+            aria-label="取消点赞"
             title="你赞过这条推文，点击取消点赞"
           >
-            <Heart fill="currentColor" />
+            {unliking ? (
+              <Loader2 className="is-spinning" />
+            ) : (
+              <Heart fill="currentColor" />
+            )}
             <i>点赞</i>
             <b>{formatCount(post.metrics.likes)}</b>
           </button>
@@ -234,13 +243,12 @@ function TweetDetail({
         <ExternalLink size={20} />
         在 X 中打开
       </a>
-      <RemoveAction
-        item={post}
-        onRemove={onRemove}
-        confirming={confirming}
-        onConfirmingChange={setConfirming}
-        showTrigger={!isLike}
-      />
+      {unlikeError ? (
+        <p className="remove-action__error" role="alert">
+          {unlikeError}
+        </p>
+      ) : null}
+      {isLike ? null : <RemoveAction item={post} onRemove={onRemove} />}
     </article>
   );
 }
@@ -252,8 +260,6 @@ function UserDetail({
   user: ArchivedUser;
   onRemove: (item: ArchiveItem) => Promise<void>;
 }) {
-  const [confirming, setConfirming] = useState(false);
-  useEffect(() => setConfirming(false), [user.id]);
   const bannerSource = safeImageUrl(user.bannerUrl);
   return (
     <article className="user-detail">
@@ -306,12 +312,7 @@ function UserDetail({
         <ExternalLink size={20} />
         在 X 中打开
       </a>
-      <RemoveAction
-        item={user}
-        onRemove={onRemove}
-        confirming={confirming}
-        onConfirmingChange={setConfirming}
-      />
+      <RemoveAction item={user} onRemove={onRemove} />
     </article>
   );
 }
