@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { fetchAuthenticatedProfile, requestTimelinePage } from "../src/x/client";
+import {
+  fetchAuthenticatedProfile,
+  requestTimelinePage,
+  XRequestError,
+} from "../src/x/client";
 import { transactionIdGenerator } from "../src/x/transaction";
 import type { AuthSession } from "../src/shared/types";
 
@@ -169,5 +173,82 @@ describe("requestTimelinePage 的签名自愈", () => {
 
     expect(reset).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("X 错误码分类", () => {
+  function codeResponse(
+    body: unknown,
+    status = 200,
+  ): Response {
+    return new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+  }
+
+  it("HTTP 200 里的 226 判为风控退避，不清除会话", async () => {
+    vi.spyOn(transactionIdGenerator, "generate").mockResolvedValue("fixture-id");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        codeResponse({ errors: [{ code: 226, message: "denied" }] }),
+      ),
+    );
+
+    const error = await requestTimelinePage("bookmark", session, "42", "", 20)
+      .catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(XRequestError);
+    expect((error as XRequestError).automationBlocked).toBe(true);
+    expect((error as XRequestError).rateLimited).toBe(true);
+    expect((error as XRequestError).authenticationFailed).toBe(false);
+    expect((error as XRequestError).message).toMatch(/无需重新连接/);
+  });
+
+  it("403 且响应体含 226 时不误判为会话失效", async () => {
+    vi.spyOn(transactionIdGenerator, "generate").mockResolvedValue("fixture-id");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        codeResponse({ errors: [{ code: 226 }] }, 403),
+      ),
+    );
+
+    const error = await requestTimelinePage("like", session, "42", "", 20)
+      .catch((reason: unknown) => reason);
+
+    expect((error as XRequestError).automationBlocked).toBe(true);
+    expect((error as XRequestError).authenticationFailed).toBe(false);
+  });
+
+  it("403 且响应体无风控码时仍判为会话失效", async () => {
+    vi.spyOn(transactionIdGenerator, "generate").mockResolvedValue("fixture-id");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(new Response("", { status: 403 })),
+    );
+
+    const error = await requestTimelinePage("like", session, "42", "", 20)
+      .catch((reason: unknown) => reason);
+
+    expect((error as XRequestError).authenticationFailed).toBe(true);
+    expect((error as XRequestError).automationBlocked).toBe(false);
+  });
+
+  it("错误码 353 判为会话失效", async () => {
+    vi.spyOn(transactionIdGenerator, "generate").mockResolvedValue("fixture-id");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        codeResponse({ errors: [{ code: 353, message: "csrf" }] }),
+      ),
+    );
+
+    const error = await requestTimelinePage("following", session, "42", "", 20)
+      .catch((reason: unknown) => reason);
+
+    expect((error as XRequestError).status).toBe(401);
+    expect((error as XRequestError).authenticationFailed).toBe(true);
   });
 });

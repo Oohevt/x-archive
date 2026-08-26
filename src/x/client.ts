@@ -21,17 +21,32 @@ import {
   transactionIdGenerator,
 } from "./transaction";
 
+/** X 在 HTTP 200 的响应体里用错误码表达会话与风控状态。 */
+const X_ERROR_SESSION_EXPIRED = 353;
+const X_ERROR_AUTOMATION_BLOCKED = 226;
+
+export interface XRequestErrorOptions extends ErrorOptions {
+  /**
+   * X 判定请求来自自动化程序（错误码 226）。这是暂时性的退避信号，
+   * 凭据本身仍然有效，不能据此清除会话。
+   */
+  automationBlocked?: boolean;
+}
+
 export class XRequestError extends Error {
   readonly status: number;
   readonly rateLimited: boolean;
   readonly authenticationFailed: boolean;
+  readonly automationBlocked: boolean;
 
-  constructor(message: string, status = 0, options?: ErrorOptions) {
+  constructor(message: string, status = 0, options?: XRequestErrorOptions) {
     super(message, options);
     this.name = "XRequestError";
     this.status = status;
-    this.rateLimited = status === 429;
-    this.authenticationFailed = status === 401 || status === 403;
+    this.automationBlocked = options?.automationBlocked === true;
+    this.rateLimited = status === 429 || this.automationBlocked;
+    this.authenticationFailed =
+      !this.automationBlocked && (status === 401 || status === 403);
   }
 }
 
@@ -81,6 +96,34 @@ async function parseResponseJson(response: Response): Promise<unknown> {
       `X 返回了无法解析的响应（HTTP ${response.status}）。`,
       response.status,
       { cause: error },
+    );
+  }
+}
+
+function graphqlErrorCodes(payload: unknown): number[] {
+  if (typeof payload !== "object" || payload === null) return [];
+  const codes: number[] = [];
+  const topLevel = (payload as { code?: unknown }).code;
+  if (typeof topLevel === "number") codes.push(topLevel);
+  const errors = (payload as { errors?: unknown }).errors;
+  if (Array.isArray(errors)) {
+    for (const entry of errors as XGraphqlError[]) {
+      if (typeof entry?.code === "number") codes.push(entry.code);
+    }
+  }
+  return codes;
+}
+
+function throwForErrorCodes(payload: unknown, status: number): void {
+  const codes = graphqlErrorCodes(payload);
+  if (codes.includes(X_ERROR_SESSION_EXPIRED)) {
+    throw new XRequestError("X 登录会话已失效，请重新连接账号。", 401);
+  }
+  if (codes.includes(X_ERROR_AUTOMATION_BLOCKED)) {
+    throw new XRequestError(
+      "X 判定这次请求来自自动化程序，已暂停同步。请先在浏览器里正常浏览 x.com 几分钟，再继续同步；凭据未失效，无需重新连接。",
+      status,
+      { automationBlocked: true },
     );
   }
 }
@@ -139,20 +182,27 @@ async function sendAuthenticatedRequest(
     });
   }
   if (!response.ok) {
-    await response.body?.cancel().catch(() => undefined);
     if (response.status === 429) {
+      await response.body?.cancel().catch(() => undefined);
       throw new XRequestError("X 请求频率受限，请稍后继续同步。", 429);
     }
+    if (response.status === 404) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new XRequestError(
+        signatureRebuilt
+          ? "X 接口返回 404：重建请求签名后仍然失败，X 可能已更新内部接口。"
+          : `X 请求失败（HTTP ${response.status}）。`,
+        404,
+      );
+    }
+    // 403 既可能是会话失效，也可能是风控码 226。两者的处置相反，
+    // 必须先看响应体再判定，不能只按状态码下结论。
+    const errorPayload = await parseResponseJson(response).catch(() => null);
+    throwForErrorCodes(errorPayload, response.status);
     if (response.status === 401 || response.status === 403) {
       throw new XRequestError(
         "X 登录会话已失效，请重新连接账号。",
         response.status,
-      );
-    }
-    if (response.status === 404 && signatureRebuilt) {
-      throw new XRequestError(
-        "X 接口返回 404：重建请求签名后仍然失败，X 可能已更新内部接口。",
-        404,
       );
     }
     throw new XRequestError(
@@ -161,6 +211,7 @@ async function sendAuthenticatedRequest(
     );
   }
   const payload = await parseResponseJson(response);
+  throwForErrorCodes(payload, response.status);
   const graphError = graphqlErrorMessage(payload);
   if (graphError) {
     throw new XRequestError(`X GraphQL 返回错误：${graphError}`, response.status);

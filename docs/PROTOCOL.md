@@ -48,6 +48,17 @@ Tweet 从 `tweet_results.result` 解包；`TweetWithVisibilityResults` 继续取
 
 - `nextCursor` 为空或与当前 cursor 相同：正常结束。
 - `401` 或 X 错误码 `353`：清除 session auth，要求重新连接。
+- 错误码 `226`：X 判定为自动化程序。这是退避信号，凭据仍然有效，
+  **不得清除会话**。它常伴 `403` 返回，只看状态码会误判为会话失效，
+  因此必须先解析响应体再判定。
+- `404` 且请求带真实 transaction 签名：视为签名过期，重建后重试一次；
+  仍失败则按协议变更上报。身份探测路径用 `404` 依次尝试备用端点，
+  不适用此规则，故不声明 `signed`。
 - `429`：记录 rate-limit reset，停止当前同步。
 - 解析不到 timeline：返回明确协议错误，不得写入“同步完成”。
 - 每批写入必须幂等，主键包含 `ownerId + category + entityId`。
+
+## 参考实现
+
+与 Twillot 的逐项比对结论见 `docs/reverse-engineering/README.md`，
+包含 query id 差异、签名端点白名单和错误码处置对照。
