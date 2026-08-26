@@ -456,7 +456,7 @@ describe("X protocol config", () => {
       operationName: "Likes",
     });
     expect(X_OPERATIONS.following).toMatchObject({
-      queryId: "qGZZDF3mp91q7X22s3HxpA",
+      queryId: "UEMg7scHEoC_FsYmXhkRkQ",
       operationName: "Following",
     });
     expect(X_PROFILE_ENDPOINTS.userByScreenName).toMatchObject({
@@ -474,6 +474,16 @@ describe("X protocol config", () => {
       "Ov0pT_9__tQmK-XIzOf7pQ",
     );
     expect(syncProtocolRevision("like")).toContain("page-size:20");
+  });
+
+  // query id 与 features、variables 是配套的，改错直接 400/404。
+  // 来源与比对见 docs/reverse-engineering/README.md。
+  it("换 query id 会改变协议版本，从而强制该分类全量重放", () => {
+    for (const category of ["bookmark", "like", "following"] as const) {
+      expect(syncProtocolRevision(category)).toContain(
+        X_OPERATIONS[category].queryId,
+      );
+    }
   });
 });
 

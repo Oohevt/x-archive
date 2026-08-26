@@ -31,12 +31,20 @@ Twillot 在网页包里维护一张 34 项的常量表，没有远程配置接�
 | --- | --- | --- | --- |
 | Bookmarks | `tUVliYsHyxrQIT4HXUWNdA` | 同 | 是 |
 | Likes | `Ov0pT_9__tQmK-XIzOf7pQ` | 同 | 是 |
-| Following | `UEMg7scHEoC_FsYmXhkRkQ` | `qGZZDF3mp91q7X22s3HxpA` | **否** |
+| Following | `UEMg7scHEoC_FsYmXhkRkQ` | 同（已于 2026-08-26 换用） | 是 |
 | UserByScreenName | `jUKA--0QkqGIFhmfRZdWrQ` | `L_eCyvUxu-QprwFaWK0Wyg` | **否** |
 
-后两个值在 Twillot 任何版本中都不存在，来源不明，**未经登录态验证**。
-Following 同步异常时优先怀疑这里。匿名请求 `https://x.com/` 只返回空壳，
-不含前端 bundle 引用，因此真值只能在已登录会话下核对。
+Following 原本是 `qGZZDF3mp91q7X22s3HxpA`，在 Twillot 任何版本中都不存在。
+而同一操作的 32 项 features 与 4 个 variables 都逐项照抄自 Twillot，
+只有 query id 是孤值 —— 据此换用 Twillot 在售版本的值。**仍未在登录态
+下验证**，若同步关注仍报 404，说明两个值都已过期。
+
+UserByScreenName 同属来源不明，但它只是身份识别链的第三顺位兜底
+（verify_credentials → account/settings → UserByScreenName），
+前两步正常时不会触发，故暂未改动。
+
+匿名请求 `https://x.com/` 只返回空壳，既无前端 bundle 引用也无
+`twitter-site-verification` key，因此真值只能在已登录会话下核对。
 
 ## Transaction ID：算法一致
 

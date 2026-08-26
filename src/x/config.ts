@@ -159,7 +159,11 @@ export const X_OPERATIONS: Record<ArchiveCategory, XOperationConfig> = {
   ),
   following: operation(
     "following",
-    "qGZZDF3mp91q7X22s3HxpA",
+    // 换用 Twillot 在售版本使用的 query id。此前的 qGZZDF3mp91q7X22s3HxpA
+    // 来源不明，且在 Twillot 任何版本中都不存在，而同一操作的 features
+    // 与 variables 都逐项照抄自 Twillot——只有这一个值是孤值。
+    // 未在登录态下验证，若仍报 404 见 docs/reverse-engineering/README.md。
+    "UEMg7scHEoC_FsYmXhkRkQ",
     "Following",
     FOLLOWING_FEATURES,
   ),
