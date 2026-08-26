@@ -87,3 +87,21 @@ describe("formatUnavailableNote", () => {
     );
   });
 });
+
+describe("createCategorySyncRequest", () => {
+  it("关注列表每次都走全量，否则取消关注永远反映不出来", () => {
+    // 增量碰到上次边界就停，被移除的条目根本不会出现在响应里。
+    expect(createCategorySyncRequest("following", 27).full).toBe(true);
+    expect(createCategorySyncRequest("following", 0).full).toBe(true);
+  });
+
+  it("书签与点赞已有数据时保持增量", () => {
+    expect(createCategorySyncRequest("bookmark", 500).full).toBe(false);
+    expect(createCategorySyncRequest("like", 500).full).toBe(false);
+  });
+
+  it("书签与点赞首次同步走全量", () => {
+    expect(createCategorySyncRequest("bookmark", 0).full).toBe(true);
+    expect(createCategorySyncRequest("like", 0).full).toBe(true);
+  });
+});

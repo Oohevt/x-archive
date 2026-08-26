@@ -3,6 +3,7 @@ import {
   getActiveProfile,
   getCategoryCounts,
   getSyncState,
+  sweepRecordsMissingSince,
   putSyncState,
 } from "../data/db";
 import { APP_PORT_NAME, type SyncStartResponse } from "../shared/messages";
@@ -46,6 +47,11 @@ interface SyncCheckpoint {
   boundary: string;
   nextBoundary: string;
   protocolRevision: string;
+  /**
+   * 整轮全量同步的起始时间，续跑时保持不变。收尾清理以它为界，
+   * 用续跑时间会把中断前那一段写入的记录全部误删。
+   */
+  fullRunStartedAt: number;
 }
 
 interface SyncProgressMessage {
@@ -64,6 +70,7 @@ function defaultCheckpoint(mode: SyncCheckpoint["mode"]): SyncCheckpoint {
     boundary: "",
     nextBoundary: "",
     protocolRevision: "",
+    fullRunStartedAt: 0,
   };
 }
 
@@ -90,6 +97,11 @@ function decodeCheckpoint(
         typeof parsed.protocolRevision === "string"
           ? parsed.protocolRevision
           : "",
+      fullRunStartedAt:
+        typeof parsed.fullRunStartedAt === "number" &&
+        Number.isFinite(parsed.fullRunStartedAt)
+          ? parsed.fullRunStartedAt
+          : 0,
     };
   } catch {
     return defaultCheckpoint(fallbackMode);
@@ -116,6 +128,32 @@ function createState(
     unavailableCount: 0,
     lastSyncedAt: null,
   };
+}
+
+/**
+ * 全量同步跑到时间线末尾后，删除 X 本轮不再返回的记录，让取消关注、
+ * 取消收藏、取消点赞能反映到本地。
+ *
+ * 三道护栏，任一不满足就不删：
+ * 1. 必须是全量。增量碰到上次边界就停，看到的不是完整集合。
+ * 2. 必须有本轮起始时间戳，否则无从判断"这一轮有没有见过"。
+ * 3. 本轮必须至少入库一条。一条都没有时更可能是协议出错而非真的清空了，
+ *    此时删除等于把整个归档抹掉。
+ */
+async function sweepAfterFullSync(
+  ownerId: string,
+  category: ArchiveCategory,
+  checkpoint: SyncCheckpoint,
+  syncedCount: number,
+): Promise<number> {
+  if (checkpoint.mode !== "full") return 0;
+  if (!checkpoint.fullRunStartedAt) return 0;
+  if (syncedCount <= 0) return 0;
+  return sweepRecordsMissingSince(
+    ownerId,
+    category,
+    checkpoint.fullRunStartedAt,
+  );
 }
 
 function wait(ms: number): Promise<void> {
@@ -215,9 +253,14 @@ async function syncCategory(
 ): Promise<void> {
   const previous = await getSyncState(profile.id, category);
   const resumed = resumeCheckpoint(previous, full);
+  const runStartedAt = Date.now();
   let checkpoint = {
     ...resumed.checkpoint,
     protocolRevision: syncProtocolRevision(category),
+    fullRunStartedAt:
+      resumed.checkpoint.mode === "full"
+        ? resumed.checkpoint.fullRunStartedAt || runStartedAt
+        : 0,
   };
   let state: SyncState = {
     ...(previous ??
@@ -309,6 +352,8 @@ async function syncCategory(
             pageCheckpoint.nextBoundary || pageCheckpoint.boundary,
           nextBoundary: "",
           protocolRevision: syncProtocolRevision(category),
+          // 本轮已收尾，下一轮全量重新计时。
+          fullRunStartedAt: 0,
         };
         const completedState: SyncState = {
           ...state,
@@ -327,6 +372,14 @@ async function syncCategory(
           users: page.users,
           state: completedState,
         });
+        // 必须用收尾前的 checkpoint：completedCheckpoint 已被重置为
+        // incremental 且 fullRunStartedAt 归零，据此判断会永远不清理。
+        const swept = await sweepAfterFullSync(
+          profile.id,
+          category,
+          checkpoint,
+          nextSyncedCount,
+        );
         state = completedState;
         checkpoint = completedCheckpoint;
         const stored = (await getCategoryCounts(profile.id))[category];
@@ -334,6 +387,7 @@ async function syncCategory(
           `[x-archive] ${category} 同步结束：共 ${pageNumber + 1} 页、` +
             `X 累计返回 ${nextSyncedCount} 条、本地实存 ${stored} 条、` +
             `不可归档 ${nextUnavailableCount} 条` +
+            (swept > 0 ? `、清理已移除 ${swept} 条` : "") +
             (stored < nextSyncedCount
               ? `。差额 ${nextSyncedCount - stored} 条为 X 跨页重复返回`
               : ""),

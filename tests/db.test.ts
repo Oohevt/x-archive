@@ -15,6 +15,7 @@ import {
   setActiveProfile,
   upsertPosts,
   upsertUsers,
+  sweepRecordsMissingSince,
 } from "../src/data/db";
 import type {
   ArchivedPost,
@@ -436,5 +437,77 @@ describe("XArchiveDB", () => {
       like: 2,
       following: 3,
     });
+  });
+});
+
+describe("sweepRecordsMissingSince", () => {
+  const OWNER = "owner-1";
+
+  function follower(userId: string, archivedAt: number): ArchivedUser {
+    return {
+      id: `${OWNER}:following:${userId}`,
+      ownerId: OWNER,
+      category: "following",
+      userId,
+      sortIndex: userId,
+      name: `User ${userId}`,
+      handle: `user${userId}`,
+      avatarUrl: "",
+      bio: "",
+      createdAt: 1,
+      archivedAt,
+      followersCount: 0,
+      followingCount: 0,
+      postsCount: 0,
+      likesCount: 0,
+      verified: false,
+      protected: false,
+    };
+  }
+
+  it("删除本轮未再返回的记录，保留本轮见过的", async () => {
+    await archiveDb.users.bulkPut([
+      follower("kept-a", 2_000),
+      follower("kept-b", 2_500),
+      follower("unfollowed", 1_000),
+    ]);
+
+    await expect(
+      sweepRecordsMissingSince(OWNER, "following", 2_000),
+    ).resolves.toBe(1);
+
+    const remaining = await archiveDb.users
+      .where("[ownerId+category]")
+      .equals([OWNER, "following"])
+      .toArray();
+    expect(remaining.map((user) => user.userId).sort()).toEqual([
+      "kept-a",
+      "kept-b",
+    ]);
+  });
+
+  it("不触碰其他账号的归档", async () => {
+    await archiveDb.users.bulkPut([
+      follower("mine", 1_000),
+      { ...follower("theirs", 1_000), id: "owner-2:following:theirs", ownerId: "owner-2" },
+    ]);
+
+    await sweepRecordsMissingSince(OWNER, "following", 5_000);
+
+    await expect(
+      archiveDb.users.where("ownerId").equals("owner-2").count(),
+    ).resolves.toBe(1);
+  });
+
+  it("起始时间无效时不删除任何东西", async () => {
+    await archiveDb.users.bulkPut([follower("safe", 1_000)]);
+
+    await expect(
+      sweepRecordsMissingSince(OWNER, "following", 0),
+    ).resolves.toBe(0);
+    await expect(
+      sweepRecordsMissingSince(OWNER, "following", Number.NaN),
+    ).resolves.toBe(0);
+    await expect(archiveDb.users.count()).resolves.toBe(1);
   });
 });

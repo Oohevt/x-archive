@@ -18,6 +18,14 @@ export function formatCategorySyncProgress(storedCount: number): string {
     : "同步中";
 }
 
+/**
+ * 关注列表是一个集合而非信息流：取关和关注一样常见，而增量同步碰到上次
+ * 边界就停，永远看不到被移除的条目。它又只有几页，因此每次都走全量，让
+ * 取消关注能如实反映到本地。
+ *
+ * 书签与点赞是追加式的长列表，保持增量；它们的移除在用户主动发起全量
+ * 同步时一并清理。
+ */
 export function createCategorySyncRequest(
   category: ArchiveCategory,
   storedCount: number,
@@ -25,7 +33,7 @@ export function createCategorySyncRequest(
   return {
     type: "sync:start",
     category,
-    full: storedCount === 0,
+    full: category === "following" || storedCount === 0,
   };
 }
 

@@ -348,6 +348,39 @@ export async function commitSyncPage({
   );
 }
 
+/**
+ * 删除本轮全量同步中 X 不再返回的记录，用于反映取消关注、取消收藏、
+ * 取消点赞。archivedAt 每次入库都会被 bulkPut 刷新，因此"早于本轮开始
+ * 时间"等价于"这一轮 X 没有再返回它"。
+ *
+ * 只在全量同步正常跑到时间线末尾时调用。增量同步碰到上次边界就停，
+ * 看到的不是完整集合，据此删除会误杀历史数据。
+ *
+ * seenSince 必须取整轮全量的起始时间而非本次续跑的时间：全量可能被
+ * 中断后续跑，第一段写入的记录时间戳更早，用续跑时间会把它们全删掉。
+ */
+export async function sweepRecordsMissingSince(
+  ownerId: string,
+  category: ArchiveCategory,
+  seenSince: number,
+): Promise<number> {
+  if (!Number.isFinite(seenSince) || seenSince <= 0) return 0;
+  const stale = (record: ArchiveItem): boolean =>
+    record.archivedAt < seenSince;
+  if (category === "following") {
+    return archiveDb.users
+      .where("[ownerId+category]")
+      .equals([ownerId, category])
+      .filter(stale)
+      .delete();
+  }
+  return archiveDb.posts
+    .where("[ownerId+category]")
+    .equals([ownerId, category])
+    .filter(stale)
+    .delete();
+}
+
 /** Clears one X account without touching any other locally archived account. */
 export async function clearOwnerData(ownerId: string): Promise<void> {
   await archiveDb.transaction(
