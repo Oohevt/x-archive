@@ -177,3 +177,72 @@ describe("搜索并入筛选", () => {
     expect(match({ ...post, text: "别的内容", authorName: "x", authorHandle: "x" })).toBe(false);
   });
 });
+
+describe("media 筛选", () => {
+  const withMedia = (types: Array<"image" | "video" | "gif">) =>
+    ({
+      category: "like",
+      createdAt: at(2026, 8, 25),
+      authorId: "a1",
+      media: types.map((type, index) => ({
+        id: `m-${index}`,
+        type,
+        url: `https://pbs.twimg.com/media/${index}.jpg`,
+      })),
+    }) as ArchivedPost;
+
+  it("只看图片命中带图推文，纯文字与视频不命中", () => {
+    const match = compileFilters({ media: "image" }, WEDNESDAY)!;
+    expect(match(withMedia(["image"]))).toBe(true);
+    expect(match(withMedia(["video"]))).toBe(false);
+    expect(match(withMedia([]))).toBe(false);
+  });
+
+  it("只看视频把 GIF 一并计入", () => {
+    // GIF 本质是循环 mp4，用户心智里它就是会动的内容。
+    const match = compileFilters({ media: "video" }, WEDNESDAY)!;
+    expect(match(withMedia(["video"]))).toBe(true);
+    expect(match(withMedia(["gif"]))).toBe(true);
+    expect(match(withMedia(["image"]))).toBe(false);
+  });
+
+  it("引用推文里的媒体也计入，正文没片但引用有视频时仍命中", () => {
+    const quotedVideo = {
+      ...withMedia([]),
+      quotedPost: {
+        tweetId: "q1",
+        authorName: "B",
+        authorHandle: "b",
+        text: "引用",
+        media: [
+          {
+            id: "q-m",
+            type: "video" as const,
+            url: "https://video.twimg.com/ext.mp4",
+          },
+        ],
+      },
+    };
+    expect(compileFilters({ media: "video" }, WEDNESDAY)!(quotedVideo)).toBe(
+      true,
+    );
+    expect(compileFilters({ media: "image" }, WEDNESDAY)!(quotedVideo)).toBe(
+      false,
+    );
+  });
+
+  it("关注用户没有媒体，媒体筛选下不命中", () => {
+    const match = compileFilters({ media: "image" }, WEDNESDAY)!;
+    const user = {
+      category: "following",
+      createdAt: at(2026, 8, 25),
+    } as ArchivedUser;
+    expect(match(user)).toBe(false);
+  });
+
+  it("media 单独存在即触发逐条筛选", () => {
+    expect(compileFilters({ media: "image" }, WEDNESDAY)).not.toBeNull();
+    expect(hasActiveFilters({ media: "video" })).toBe(true);
+    expect(hasActiveFilters({})).toBe(false);
+  });
+});

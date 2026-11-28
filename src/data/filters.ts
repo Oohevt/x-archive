@@ -20,12 +20,16 @@ export interface DateRange {
   to: number;
 }
 
+export type MediaFilter = "image" | "video";
+
 export interface ArchiveFilters {
   range?: DateRangePreset;
   /** 只看这一个作者的内容。关注分类下即用户本人。 */
   authorId?: string;
   /** 搜索词，语法见 search.ts。 */
   search?: string;
+  /** 只看某一类媒体的推文：image 有图，video 含视频与 GIF。 */
+  media?: MediaFilter;
 }
 
 /**
@@ -100,7 +104,32 @@ export function hasActiveFilters(filters: ArchiveFilters): boolean {
   return Boolean(
     (filters.range && filters.range !== "all") ||
       filters.authorId ||
-      (filters.search && filters.search.trim()),
+      (filters.search && filters.search.trim()) ||
+      filters.media,
+  );
+}
+
+function mediaMatchesFilter(
+  type: "image" | "video" | "gif",
+  media: MediaFilter,
+): boolean {
+  return media === "video"
+    ? type === "video" || type === "gif"
+    : type === "image";
+}
+
+/** GIF 本质是循环 mp4，归在"视频"里：用户心智里它就是会动的图。 */
+function postMatchesMedia(item: ArchiveItem, media: MediaFilter): boolean {
+  if (isArchivedUser(item)) return false;
+  if (item.media.some((entry) => mediaMatchesFilter(entry.type, media))) {
+    return true;
+  }
+  // 搜索已经覆盖引用正文；媒体筛选同样看引用，否则「只看视频」会漏掉
+  // 自己没带媒体、引用里才有片的条目。
+  return (
+    item.quotedPost?.media.some((entry) =>
+      mediaMatchesFilter(entry.type, media),
+    ) ?? false
   );
 }
 
@@ -116,14 +145,16 @@ export function compileFilters(
   const authorId = filters.authorId;
   const query = filters.search ? parseSearchQuery(filters.search) : null;
   const searching = query !== null && !isEmptySearchQuery(query);
-  if (!range && !authorId && !searching) return null;
+  const media = filters.media;
+  if (!range && !authorId && !searching && !media) return null;
 
   return (item) => {
     if (range && (item.createdAt < range.from || item.createdAt >= range.to)) {
       return false;
     }
     if (authorId && itemAuthorId(item) !== authorId) return false;
-    // 文本比对放最后：前两项是数值与字符串相等，代价远低于全文扫描。
+    if (media && !postMatchesMedia(item, media)) return false;
+    // 文本比对放最后：前几项是数值与字符串相等，代价远低于全文扫描。
     if (searching && !matchesSearchQuery(query, searchableText(item))) {
       return false;
     }

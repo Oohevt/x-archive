@@ -110,6 +110,16 @@ export interface SyncState {
    * 可选：早于该字段的本地记录不含它，读取处一律按 0 兜底。
    */
   unavailableCount?: number;
+  /**
+   * 上一次全量同步收尾时清理掉的本地记录数：X 不再返回的记录 + 以
+   * 失效墓碑返回的推文。可选：早于该字段的本地记录不含它。
+   */
+  lastCleanupRemoved?: number;
+  /**
+   * 该分类最后一次全量同步的完成时间。关注列表的手动同步据此决定
+   * 是否还需要全量（新鲜窗口内只做增量）。可选：旧记录不含它。
+   */
+  lastFullSyncedAt?: number;
   lastSyncedAt: number | null;
   errorMessage?: string;
 }

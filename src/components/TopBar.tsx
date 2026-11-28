@@ -1,5 +1,6 @@
 import {
   ArrowDownUp,
+  Eraser,
   Grid2X2,
   Images,
   List,
@@ -8,8 +9,9 @@ import {
 
 import type { ArchiveSortOrder } from "../data/db";
 import { DateRangeFilter } from "./DateRangeFilter";
+import { MediaTypeFilter } from "./MediaTypeFilter";
 import { SearchBox } from "./SearchBox";
-import type { DateRangePreset } from "../data/filters";
+import type { DateRangePreset, MediaFilter } from "../data/filters";
 import type { ArchiveCategory, ViewMode } from "../shared/types";
 
 const TITLES: Record<ArchiveCategory, string> = {
@@ -31,10 +33,15 @@ interface TopBarProps {
   errorMessage: string | null;
   onConnect: () => void;
   onSync: () => void;
+  /** 整理失效推文：全量核对归档并移除 X 上已删除的推文。 */
+  onTidyPosts: () => void;
   search: string;
   onSearchChange: (next: string) => void;
   dateRange: DateRangePreset;
   onDateRangeChange: (next: DateRangePreset) => void;
+  /** 媒体类型筛选；null 表示不筛。关注分类没有媒体，控件不渲染。 */
+  mediaFilter: MediaFilter | null;
+  onMediaFilterChange: (next: MediaFilter | null) => void;
   onSortOrderChange: (order: ArchiveSortOrder) => void;
   onViewModeChange: (mode: ViewMode) => void;
 }
@@ -52,10 +59,13 @@ export function TopBar({
   errorMessage,
   onConnect,
   onSync,
+  onTidyPosts,
   search,
   onSearchChange,
   dateRange,
   onDateRangeChange,
+  mediaFilter,
+  onMediaFilterChange,
   onSortOrderChange,
   onViewModeChange,
 }: TopBarProps) {
@@ -73,7 +83,8 @@ export function TopBar({
             title={errorMessage ?? statusLabel}
           >
             <i aria-hidden="true" />
-            {statusLabel}
+            {/* 溢出省略挂在文案上：容器被压缩时状态缩成省略号而非压到相邻控件。 */}
+            <span className="sync-status__label">{statusLabel}</span>
           </span>
           {errorMessage ? (
             <small className="sync-error-message" role="alert">
@@ -82,6 +93,9 @@ export function TopBar({
           ) : null}
         </span>
         <DateRangeFilter value={dateRange} onChange={onDateRangeChange} />
+        {category !== "following" ? (
+          <MediaTypeFilter value={mediaFilter ?? "all"} onChange={onMediaFilterChange} />
+        ) : null}
         {category !== "following" ? (
           <button
             className="sort-button"
@@ -94,6 +108,18 @@ export function TopBar({
           >
             <ArrowDownUp size={18} strokeWidth={1.9} />
             <span>{sortOrder === "newest" ? "最新优先" : "最早优先"}</span>
+          </button>
+        ) : null}
+        {connected && category !== "following" ? (
+          <button
+            className="sort-button"
+            type="button"
+            disabled={isSyncing}
+            onClick={onTidyPosts}
+            title="重新核对全部归档，移除 X 上已删除的推文（等同一次全量同步，只删本地归档）"
+          >
+            <Eraser size={18} strokeWidth={1.9} />
+            <span>整理失效推文</span>
           </button>
         ) : null}
         {isLoadingLocalArchive ? (

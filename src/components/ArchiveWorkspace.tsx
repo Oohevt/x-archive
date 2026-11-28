@@ -13,9 +13,12 @@ export function ArchiveWorkspace({
   sortOrder,
   setSortOrder,
   filters,
+  setFilters,
   setDateRange,
   setAuthorFilter,
   setSearch,
+  setMediaFilter,
+  filtersActive,
   authorName,
   visibleCount,
   items,
@@ -25,6 +28,7 @@ export function ArchiveWorkspace({
   hasNextPage,
   previousPage,
   nextPage,
+  jumpToPage,
   selectedItem,
   selectItem,
   detailOpen,
@@ -69,10 +73,13 @@ export function ArchiveWorkspace({
           errorMessage={errorMessage}
           onConnect={() => void connect()}
           onSync={() => void sync()}
+          onTidyPosts={() => void sync({ full: true })}
           search={filters.search ?? ""}
           onSearchChange={setSearch}
           dateRange={filters.range ?? "all"}
           onDateRangeChange={setDateRange}
+          mediaFilter={filters.media ?? null}
+          onMediaFilterChange={setMediaFilter}
           onSortOrderChange={setSortOrder}
           onViewModeChange={setViewMode}
         />
@@ -84,6 +91,7 @@ export function ArchiveWorkspace({
           onClearAuthor={() => setAuthorFilter(null)}
           onClearRange={() => setDateRange("all")}
           onClearSearch={() => setSearch("")}
+          onClearMedia={() => setMediaFilter(null)}
         />
         <div className={`workspace__body workspace__body--${viewMode}`}>
           <ArchiveList
@@ -93,6 +101,8 @@ export function ArchiveWorkspace({
             totalPages={totalPages}
             hasPreviousPage={hasPreviousPage}
             hasNextPage={hasNextPage}
+            filtersActive={filtersActive}
+            onClearFilters={() => setFilters({})}
             selectedItem={selectedItem}
             viewMode={viewMode}
             isLoadingLocalArchive={isLoadingLocalArchive}
@@ -103,6 +113,7 @@ export function ArchiveWorkspace({
             onSelect={selectItem}
             onPreviousPage={previousPage}
             onNextPage={nextPage}
+            onJumpToPage={jumpToPage}
             onConnect={() => void connect()}
             onSync={() => void sync()}
           />

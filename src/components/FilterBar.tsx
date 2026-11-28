@@ -9,6 +9,11 @@ const RANGE_LABELS: Record<string, string> = {
   lastMonth: "上月",
 };
 
+const MEDIA_LABELS: Record<string, string> = {
+  image: "只看图片",
+  video: "只看视频",
+};
+
 /**
  * 当前生效的筛选条件。筛选让结果集变少却不说明原因，是最容易让人
  * 误以为"数据丢了"的地方——把条件摆出来，并且每条都能单独取消。
@@ -20,6 +25,7 @@ export function FilterBar({
   onClearAuthor,
   onClearRange,
   onClearSearch,
+  onClearMedia,
 }: {
   filters: ArchiveFilters;
   authorName: string | null;
@@ -27,10 +33,12 @@ export function FilterBar({
   onClearAuthor: () => void;
   onClearRange: () => void;
   onClearSearch: () => void;
+  onClearMedia: () => void;
 }) {
   const rangeLabel = filters.range ? RANGE_LABELS[filters.range] : undefined;
   const search = filters.search?.trim();
-  if (!rangeLabel && !filters.authorId && !search) return null;
+  const mediaLabel = filters.media ? MEDIA_LABELS[filters.media] : undefined;
+  if (!rangeLabel && !filters.authorId && !search && !mediaLabel) return null;
 
   return (
     <div className="filter-bar" role="status">
@@ -67,6 +75,17 @@ export function FilterBar({
           aria-label={`取消时间筛选：${rangeLabel}`}
         >
           时间 · {rangeLabel}
+          <X size={14} strokeWidth={2.4} aria-hidden="true" />
+        </button>
+      ) : null}
+      {mediaLabel ? (
+        <button
+          className="filter-chip"
+          type="button"
+          onClick={onClearMedia}
+          aria-label={`取消媒体类型筛选：${mediaLabel}`}
+        >
+          类型 · {mediaLabel}
           <X size={14} strokeWidth={2.4} aria-hidden="true" />
         </button>
       ) : null}

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   BOOKMARK_FEATURES,
+  PREFERRED_PAGE_SIZE,
   SYNC_PAGE_SIZE,
   syncProtocolRevision,
   X_OPERATIONS,
@@ -150,6 +151,57 @@ describe("parseTimelinePage", () => {
       width: 1200,
       height: 800,
     });
+  });
+
+  it("失效条目计入 unavailable 并记录其 sortIndex", () => {
+    const payload = {
+      data: {
+        bookmark_timeline_v2: {
+          timeline: {
+            instructions: [
+              {
+                type: "TimelineAddEntries",
+                entries: [
+                  {
+                    entryId: "tweet-101",
+                    sortIndex: "200",
+                    content: {
+                      itemContent: {
+                        __typename: "TimelineTweet",
+                        tweet_results: { result: tweetResult("101", "alive") },
+                      },
+                    },
+                  },
+                  {
+                    // 已删除的推文：条目还在，内容被 X 换成墓碑。
+                    entryId: "tweet-99",
+                    sortIndex: "190",
+                    content: {
+                      itemContent: {
+                        __typename: "TimelineTweet",
+                        tweet_results: {
+                          result: {
+                            __typename: "TweetTombstone",
+                            tombstone: { text: "此帖子已删除" },
+                          },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    };
+
+    const page = parseTimelinePage(payload, "owner-1", "bookmark");
+
+    expect(page.unavailableCount).toBe(1);
+    expect(page.unavailableSortIndexes).toEqual(["190"]);
+    expect(page.posts).toHaveLength(1);
+    expect(page.posts[0].tweetId).toBe("101");
   });
 
   it("解析 Following 用户并按账号生成隔离主键", () => {
@@ -466,13 +518,16 @@ describe("X protocol config", () => {
     expect(BOOKMARK_FEATURES.responsive_web_jetfuel_frame).toBe(true);
   });
 
-  it("三条时间线统一使用 Twillot 验证过的 20 条分页", () => {
-    // count 偏大时 X 会提前给出终止 cursor，同步"成功"结束在半途。
+  it("分页用自适应档位：优先 50 条，20 条安全档兜底", () => {
+    // count 偏大时 X 会提前给出终止 cursor；大档位触发终止信号时必须
+    // 降回安全档复核（见 syncCursor.shouldDemotePageSize）。
+    expect(PREFERRED_PAGE_SIZE).toBe(50);
     expect(SYNC_PAGE_SIZE).toBe(20);
     expect(syncProtocolRevision("like")).toContain(
       "Ov0pT_9__tQmK-XIzOf7pQ",
     );
-    expect(syncProtocolRevision("like")).toContain("page-size:20");
+    expect(syncProtocolRevision("like")).toContain("page-size:adaptive");
+    expect(syncProtocolRevision("bookmark")).toContain("schema:4");
   });
 
   // query id 与 features、variables 是配套的，改错直接 400/404。

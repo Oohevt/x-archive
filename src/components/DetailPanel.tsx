@@ -131,6 +131,7 @@ function VideoTile({ media }: { media: MediaItem }) {
      * 因此每次运行都重新确认一遍，让两种情况都能自愈。
      */
     const sourceElement = element.querySelector("source");
+    let restore: (() => void) | undefined;
     if (sourceElement && sourceElement.getAttribute("src") !== source) {
       // 换清晰度时保住进度与播放状态，否则每切一次都跳回开头。
       const resumeAt = element.currentTime;
@@ -138,7 +139,7 @@ function VideoTile({ media }: { media: MediaItem }) {
       sourceElement.setAttribute("src", source);
       element.load();
       if (resumeAt > 0) {
-        const restore = () => {
+        restore = () => {
           element.currentTime = resumeAt;
           if (wasPlaying) void element.play().catch(() => undefined);
         };
@@ -147,6 +148,9 @@ function VideoTile({ media }: { media: MediaItem }) {
     }
 
     return () => {
+      if (restore) {
+        element.removeEventListener("loadedmetadata", restore);
+      }
       element.pause();
       element.removeAttribute("src");
       for (const child of element.querySelectorAll("source")) {

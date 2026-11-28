@@ -230,12 +230,13 @@ export const X_PROFILE_ENDPOINTS = {
 /**
  * X 的这几条时间线在 count 偏大时会提前给出终止 cursor：请求 100 条只回
  * 一部分，随后的 cursor 直接指向空页，同步于是"成功"结束在半途——数量
- * 对不上，却没有任何报错。此前只对点赞打了补丁，关注和书签仍用 100，
- * 结果关注列表停在 70/82。
+ * 对不上，却没有任何报错。
  *
- * Twillot 的九个时间线调用点无一例外都用 20。这里跟随该值：多花几次请求
- * 换取拿全，正确性优先于速度。
+ * 两档策略：优先按 PREFERRED_PAGE_SIZE 请求，减少大归档的请求数；一旦
+ * 页面返回不满额就降回 SYNC_PAGE_SIZE 安全档复核，终止判定只在安全档
+ * 可信（见 syncCursor.shouldDemotePageSize）。
  */
+export const PREFERRED_PAGE_SIZE = 50;
 export const SYNC_PAGE_SIZE = 20;
 
 /**
@@ -250,9 +251,11 @@ export const SYNC_PAGE_SIZE = 20;
  * 2: media.variants，用于视频画质切换。
  * 3: 清晰度标签改按短边命名，并附带完整分辨率。旧记录里竖屏视频的标签
  *    是虚高的（1046x1860 被标成 1860p），必须重放才能纠正。
+ * 4: 协议升级改为三个分类都会全量重放。此前只逼点赞重跑，书签增量会
+ *    把 schema:3 写进 checkpoint 却不重拉，竖屏标签与 variants 一直是旧的。
  */
-const ARCHIVE_SCHEMA_REVISION = 3;
+const ARCHIVE_SCHEMA_REVISION = 4;
 
 export function syncProtocolRevision(category: ArchiveCategory): string {
-  return `${category}:${X_OPERATIONS[category].queryId}:page-size:${SYNC_PAGE_SIZE}:schema:${ARCHIVE_SCHEMA_REVISION}`;
+  return `${category}:${X_OPERATIONS[category].queryId}:page-size:adaptive:schema:${ARCHIVE_SCHEMA_REVISION}`;
 }

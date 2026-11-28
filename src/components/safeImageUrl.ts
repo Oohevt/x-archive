@@ -1,3 +1,5 @@
+import type { MediaItem } from "../shared/types";
+
 const TRUSTED_IMAGE_HOSTS = new Set([
   "abs.twimg.com",
   "pbs.twimg.com",
@@ -7,6 +9,8 @@ const TRUSTED_IMAGE_HOSTS = new Set([
 if (import.meta.env.DEV) {
   TRUSTED_IMAGE_HOSTS.add("images.unsplash.com");
   TRUSTED_IMAGE_HOSTS.add("i.pravatar.cc");
+  // 演示模式的悬停预览需要真实可播的视频源。
+  TRUSTED_IMAGE_HOSTS.add("test-videos.co.uk");
 }
 
 export function safeImageUrl(value: string | undefined): string | undefined {
@@ -47,4 +51,18 @@ export function sizedImageUrl(
   if (url.searchParams.has("name")) return safe;
   url.searchParams.set("name", size);
   return url.toString();
+}
+
+/**
+ * 悬停预览选最低码率的 mp4（variants 已按码率降序）：预览追求秒开，
+ * 画质让位，详情面板里才看高清。旧记录没有 variants 时退回主源。
+ */
+export function previewVideoUrl(
+  media: Pick<MediaItem, "url" | "variants"> | undefined,
+): string | undefined {
+  if (!media) return undefined;
+  const variants = media.variants ?? [];
+  const cheapest =
+    variants.length > 0 ? variants[variants.length - 1] : undefined;
+  return safeImageUrl(cheapest?.url ?? media.url);
 }

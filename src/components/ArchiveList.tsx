@@ -1,4 +1,5 @@
 import {
+  ArrowDown,
   FileText,
   Image,
   Images,
@@ -6,7 +7,9 @@ import {
   Play,
   PlaySquare,
   RefreshCw,
+  SearchX,
 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type {
   ArchiveCategory,
@@ -18,7 +21,12 @@ import type {
 import { isArchivedUser } from "../shared/types";
 import { Avatar } from "./Avatar";
 import { formatCount, formatDate } from "./formatters";
-import { safeImageUrl, sizedImageUrl } from "./safeImageUrl";
+import { parsePageJump } from "./pagerNavigation";
+import {
+  previewVideoUrl,
+  safeImageUrl,
+  sizedImageUrl,
+} from "./safeImageUrl";
 
 interface ArchiveListProps {
   category: ArchiveCategory;
@@ -34,9 +42,13 @@ interface ArchiveListProps {
   isExtension: boolean;
   isLoadingLocalArchive: boolean;
   isSyncing: boolean;
+  /** 有筛选条件时，空结果按"没筛到"而非"没数据"提示。 */
+  filtersActive: boolean;
+  onClearFilters: () => void;
   onSelect: (item: ArchiveItem) => void;
   onPreviousPage: () => void;
   onNextPage: () => void;
+  onJumpToPage: (page: number) => void;
   onConnect: () => void;
   onSync: () => void;
 }
@@ -128,6 +140,19 @@ function UserRow({
   );
 }
 
+/**
+ * 悬停多久才起播：立刻挂载会让光标扫过画廊时向视频床连发一串请求。
+ * 用户系统开了"减少动态"时不做悬停播放。
+ */
+const HOVER_PREVIEW_DELAY_MS = 200;
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
 function GalleryPost({
   post,
   onSelect,
@@ -137,6 +162,22 @@ function GalleryPost({
 }) {
   const firstMedia = post.media[0];
   const mediaSource = sizedImageUrl(firstMedia?.previewUrl, "small") ?? sizedImageUrl(firstMedia?.url, "small");
+  const isMotion = firstMedia?.type === "video" || firstMedia?.type === "gif";
+  const previewSource = isMotion ? previewVideoUrl(firstMedia) : undefined;
+  const [previewOn, setPreviewOn] = useState(false);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const hoverTimerRef = useRef<number | null>(null);
+
+  const cancelPreviewTimer = () => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+  };
+  // 卡片可能随翻页卸载，别把定时器留给已经不存在的卡片。
+  useEffect(() => cancelPreviewTimer, []);
+
+  const showPreview = Boolean(previewOn && previewSource && !previewFailed);
   const mediaLabel = firstMedia?.type === "video"
     ? "视频"
     : firstMedia?.type === "gif"
@@ -149,6 +190,18 @@ function GalleryPost({
       className={`gallery-card gallery-card--post${mediaSource ? " has-media" : " is-text-only"}`}
       onClick={onSelect}
       aria-label={`查看 ${post.authorName} 的推文详情`}
+      onMouseEnter={() => {
+        if (!previewSource || prefersReducedMotion()) return;
+        cancelPreviewTimer();
+        hoverTimerRef.current = window.setTimeout(
+          () => setPreviewOn(true),
+          HOVER_PREVIEW_DELAY_MS,
+        );
+      }}
+      onMouseLeave={() => {
+        cancelPreviewTimer();
+        setPreviewOn(false);
+      }}
     >
       <span className="gallery-card__visual">
         <span className="gallery-card__text">{post.text || "这条推文没有可预览的文字或媒体"}</span>
@@ -166,7 +219,21 @@ function GalleryPost({
             }}
           />
         ) : null}
-        {firstMedia?.type === "video" || firstMedia?.type === "gif" ? (
+        {showPreview ? (
+          <video
+            className="gallery-card__preview-video"
+            src={previewSource}
+            autoPlay
+            muted
+            loop
+            playsInline
+            aria-hidden="true"
+            onError={() => setPreviewFailed(true)}
+          />
+        ) : null}
+        {(firstMedia?.type === "video" || firstMedia?.type === "gif") &&
+        !showPreview ? (
+          // 悬停预览正在播时把 ▶ 藏掉：盖在播放画面上像个暂停键。
           <span className="gallery-card__play" aria-hidden="true">
             <Play size={20} fill="currentColor" />
           </span>
@@ -227,6 +294,7 @@ function ArchivePager({
   hasNextPage,
   onPreviousPage,
   onNextPage,
+  onJumpToPage,
 }: Pick<
   ArchiveListProps,
   | "currentPage"
@@ -235,14 +303,59 @@ function ArchivePager({
   | "hasNextPage"
   | "onPreviousPage"
   | "onNextPage"
+  | "onJumpToPage"
 >) {
+  const [draft, setDraft] = useState(() => String(currentPage));
+
+  // 翻页成功后把输入框拉回当前页码；用户正在输入时不受影响。
+  useEffect(() => {
+    setDraft(String(currentPage));
+  }, [currentPage]);
+
   if (totalPages <= 1) return null;
+
+  const commit = () => {
+    const page = parsePageJump(draft, totalPages);
+    if (page === null || page === currentPage) {
+      setDraft(String(currentPage));
+      return;
+    }
+    // 输入框的新值交给 currentPage 变化后的同步，避免闪烁旧页码。
+    onJumpToPage(page);
+  };
+
   return (
     <nav className="archive-pager" aria-label="归档分页">
       <button type="button" disabled={!hasPreviousPage} onClick={onPreviousPage}>
         上一页
       </button>
-      <span>{currentPage} / {totalPages}</span>
+      <span>
+        第{" "}
+        <input
+          className="archive-pager__page-input"
+          style={{
+            width: `${Math.max(4, String(totalPages).length + 2)}ch`,
+          }}
+          value={draft}
+          inputMode="numeric"
+          autoComplete="off"
+          aria-label="跳转到第几页"
+          onChange={(event) =>
+            setDraft(event.target.value.replace(/\D/g, "").slice(0, 7))
+          }
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              commit();
+            } else if (event.key === "Escape") {
+              setDraft(String(currentPage));
+              event.currentTarget.blur();
+            }
+          }}
+          onBlur={() => commit()}
+        />{" "}
+        / {totalPages} 页
+      </span>
       <button type="button" disabled={!hasNextPage} onClick={onNextPage}>
         下一页
       </button>
@@ -267,9 +380,39 @@ export function ArchiveList({
   onSelect,
   onPreviousPage,
   onNextPage,
+  onJumpToPage,
   onConnect,
   onSync,
+  filtersActive,
+  onClearFilters,
 }: ArchiveListProps) {
+  const sectionRef = useRef<HTMLElement | null>(null);
+  // 下方还有一屏以上的内容时显示"跳到底部"的悬浮箭头。
+  const [canJumpToBottom, setCanJumpToBottom] = useState(false);
+
+  const updateJumpAvailability = useCallback(() => {
+    const el = sectionRef.current;
+    if (!el) return;
+    // 滚动过一段、且下方还剩超过半屏内容时才显示，避免顶/底部噪音。
+    const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setCanJumpToBottom(
+      el.scrollTop > 100 && distanceToBottom > el.clientHeight * 0.5,
+    );
+  }, []);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el) return;
+    updateJumpAvailability();
+    el.addEventListener("scroll", updateJumpAvailability, { passive: true });
+    return () => el.removeEventListener("scroll", updateJumpAvailability);
+  }, [items, viewMode, updateJumpAvailability]);
+
+  const jumpToBottom = () => {
+    const el = sectionRef.current;
+    el?.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  };
+
   if (isLoadingLocalArchive) {
     return (
       <section className="archive-list empty-region" aria-label="正在读取本地归档">
@@ -300,6 +443,21 @@ export function ArchiveList({
   }
 
   if (items.length === 0) {
+    if (filtersActive) {
+      // 有筛选条件时的空结果：不是没数据，是条件太严，给出退出路径。
+      return (
+        <section className="archive-list empty-region" aria-label="没有符合筛选条件的内容">
+          <div className="empty-state">
+            <span className="empty-state__icon"><SearchX size={24} /></span>
+            <h2>没有符合筛选条件的内容</h2>
+            <p>换个条件试试，或清除全部筛选再找。</p>
+            <button className="primary-button" type="button" onClick={onClearFilters}>
+              清除全部筛选
+            </button>
+          </div>
+        </section>
+      );
+    }
     return (
       <section className="archive-list empty-region" aria-label="暂无归档">
         <div className="empty-state">
@@ -328,6 +486,7 @@ export function ArchiveList({
   if (viewMode === "gallery") {
     return (
       <section
+        ref={sectionRef}
         className="archive-list archive-list--wide archive-gallery"
         aria-label={category === "following" ? "关注用户画廊" : `${category === "bookmark" ? "书签" : "点赞"}画廊`}
       >
@@ -347,7 +506,19 @@ export function ArchiveList({
           hasNextPage={hasNextPage}
           onPreviousPage={onPreviousPage}
           onNextPage={onNextPage}
+          onJumpToPage={onJumpToPage}
         />
+        {canJumpToBottom ? (
+          <button
+            type="button"
+            className="jump-to-bottom"
+            onClick={jumpToBottom}
+            aria-label="跳到底部"
+            title="跳到底部"
+          >
+            <ArrowDown size={18} strokeWidth={2} />
+          </button>
+        ) : null}
       </section>
     );
   }
@@ -355,6 +526,7 @@ export function ArchiveList({
   const wide = viewMode === "list";
   return (
     <section
+      ref={sectionRef}
       className={`archive-list${wide ? " archive-list--wide" : ""}`}
       aria-label={category === "bookmark" ? "书签列表" : category === "like" ? "点赞列表" : "关注列表"}
     >
@@ -384,7 +556,19 @@ export function ArchiveList({
         hasNextPage={hasNextPage}
         onPreviousPage={onPreviousPage}
         onNextPage={onNextPage}
+        onJumpToPage={onJumpToPage}
       />
+      {canJumpToBottom ? (
+        <button
+          type="button"
+          className="jump-to-bottom"
+          onClick={jumpToBottom}
+          aria-label="跳到底部"
+          title="跳到底部"
+        >
+          <ArrowDown size={18} strokeWidth={2} />
+        </button>
+      ) : null}
     </section>
   );
 }

@@ -56,3 +56,54 @@ export function syncPageIsTerminal(options: {
     options.entryCount === 0
   );
 }
+
+/**
+ * 自适应档位的降档判定。X 在 count 偏大时已知会发生：请求 100 条只回半
+ * 页，随后的 cursor 直接指向空页，同步被"成功"骗停在半途。对策是优先用
+ * 大档位拉数据，一旦触发终止信号且当前不在安全档，先降档、用同一 cursor
+ * 复核一遍——真到尾，复核页还是空；是被截断，数据会继续出来。
+ *
+ * reachedPreviousData（增量碰到上次边界）按 sortIndex 位置判定，与档位
+ * 无关，任何档位下都可信，不需要复核。
+ */
+export function shouldDemotePageSize(options: {
+  complete: boolean;
+  reachedPreviousData: boolean;
+  requestSize: number;
+  safeSize: number;
+  alreadyDemoted: boolean;
+}): boolean {
+  if (!options.complete) return false;
+  if (options.reachedPreviousData) return false;
+  if (options.requestSize <= options.safeSize) return false;
+  return !options.alreadyDemoted;
+}
+
+/**
+ * 大档位回了不满一页：可能是真到尾，也可能是截断。先降档、同一 cursor
+ * 重走，真到尾只会多几次小请求；是截断，后面的条目才会出来。
+ */
+export function shouldDemoteShortPage(options: {
+  entryCount: number;
+  requestSize: number;
+  safeSize: number;
+  alreadyDemoted: boolean;
+  reachedPreviousData: boolean;
+}): boolean {
+  if (options.alreadyDemoted) return false;
+  if (options.reachedPreviousData) return false;
+  if (options.requestSize <= options.safeSize) return false;
+  if (options.entryCount <= 0) return false;
+  return options.entryCount < options.requestSize;
+}
+
+/**
+ * 截断经常表现为：上一页看起来正常，下一页是空的。空页那个 cursor
+ * 复核没有意义，要退回上一页的请求 cursor。没有上一页时就地复核。
+ */
+export function cursorToRetryAfterDemote(
+  previousRequestCursor: string | undefined,
+  currentRequestCursor: string,
+): string {
+  return previousRequestCursor ?? currentRequestCursor;
+}

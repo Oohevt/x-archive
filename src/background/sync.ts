@@ -4,6 +4,7 @@ import {
   getCategoryCounts,
   getSyncState,
   sweepRecordsMissingSince,
+  sweepUnavailablePosts,
   putSyncState,
 } from "../data/db";
 import { APP_PORT_NAME, type SyncStartResponse } from "../shared/messages";
@@ -20,6 +21,7 @@ import {
 } from "../x/client";
 import { pageIntervalMs } from "../x/rateLimit";
 import {
+  PREFERRED_PAGE_SIZE,
   SYNC_PAGE_SIZE,
   syncProtocolRevision,
 } from "../x/config";
@@ -34,6 +36,9 @@ import {
   hasResumableFullCursor,
   syncPageIsTerminal,
   requiresProtocolFullSync,
+  shouldDemotePageSize,
+  shouldDemoteShortPage,
+  cursorToRetryAfterDemote,
 } from "./syncCursor";
 
 const ALL_CATEGORIES: ArchiveCategory[] = ["bookmark", "like", "following"];
@@ -131,24 +136,31 @@ function createState(
 }
 
 /**
- * 全量同步跑到时间线末尾后，删除 X 本轮不再返回的记录，让取消关注、
- * 取消收藏、取消点赞能反映到本地。
- *
- * 三道护栏，任一不满足就不删：
+ * 收尾清理的三道护栏，任一不满足就不删：
  * 1. 必须是全量。增量碰到上次边界就停，看到的不是完整集合。
  * 2. 必须有本轮起始时间戳，否则无从判断"这一轮有没有见过"。
  * 3. 本轮必须至少入库一条。一条都没有时更可能是协议出错而非真的清空了，
  *    此时删除等于把整个归档抹掉。
  */
+function fullSyncSweepEligible(
+  checkpoint: SyncCheckpoint,
+  syncedCount: number,
+): boolean {
+  return (
+    checkpoint.mode === "full" &&
+    checkpoint.fullRunStartedAt > 0 &&
+    syncedCount > 0
+  );
+}
+
+/** 全量同步跑到时间线末尾后，删除 X 本轮不再返回的记录。 */
 async function sweepAfterFullSync(
   ownerId: string,
   category: ArchiveCategory,
   checkpoint: SyncCheckpoint,
   syncedCount: number,
 ): Promise<number> {
-  if (checkpoint.mode !== "full") return 0;
-  if (!checkpoint.fullRunStartedAt) return 0;
-  if (syncedCount <= 0) return 0;
+  if (!fullSyncSweepEligible(checkpoint, syncedCount)) return 0;
   return sweepRecordsMissingSince(
     ownerId,
     category,
@@ -276,10 +288,19 @@ async function syncCategory(
   };
   await saveAndBroadcast(state);
 
-  const pageSize = SYNC_PAGE_SIZE;
+  // 优先用大档位拉数据，减少大归档的请求数；一旦页面不满额（X 已知会
+  // 在大 count 下截断页面）就降回安全档，此后整个运行不再回升。
+  let requestSize = PREFERRED_PAGE_SIZE;
+  let demotedToSafeSize = false;
   const seenCursors = new Set<string>();
   const startedAt = Date.now();
   if (checkpoint.apiCursor) seenCursors.add(checkpoint.apiCursor);
+  // 上一页的请求 cursor 与入库前计数：空页降档时要退回去复核，不能拿
+  // 指向空页的 cursor 重试。
+  let previousRequestCursor: string | undefined;
+  let previousSyncedCountBefore: number | undefined;
+  // 本轮见过的失效条目（X 已把内容换成墓碑）。只在全量收尾时使用。
+  const deadSortIndexes = new Set<string>();
 
   try {
     for (let pageNumber = 0; pageNumber < MAX_PAGES_PER_RUN; pageNumber += 1) {
@@ -301,9 +322,12 @@ async function syncCategory(
         session,
         profile.id,
         checkpoint.apiCursor,
-        pageSize,
+        requestSize,
       );
       const page = parseTimelinePage(payload, profile.id, category);
+      for (const index of page.unavailableSortIndexes) {
+        deadSortIndexes.add(index);
+      }
       if (!(await authContextIsCurrent(session, profile.id))) {
         throw new Error(
           "X 账号在请求期间发生切换，本页响应已丢弃，未写入本地归档。",
@@ -342,11 +366,62 @@ async function syncCategory(
           "X 返回了重复 cursor，同步已暂停以避免遗漏历史数据，请稍后重试。",
         );
       }
+      const entryCount = page.sortIndexes.length;
       const complete = syncPageIsTerminal({
         reachedPreviousData,
         cursorProgress,
-        entryCount: page.sortIndexes.length,
+        entryCount,
       });
+      const demote =
+        shouldDemoteShortPage({
+          entryCount,
+          requestSize,
+          safeSize: SYNC_PAGE_SIZE,
+          alreadyDemoted: demotedToSafeSize,
+          reachedPreviousData,
+        }) ||
+        shouldDemotePageSize({
+          complete,
+          reachedPreviousData,
+          requestSize,
+          safeSize: SYNC_PAGE_SIZE,
+          alreadyDemoted: demotedToSafeSize,
+        });
+      if (demote) {
+        // 大档位上的终止/短页不可信。有条目时入库但不累加 syncedCount——
+        // 同一 cursor 复核会再计一次。空页则退回上一页 cursor 重走。
+        const retryCursor =
+          entryCount === 0
+            ? cursorToRetryAfterDemote(
+                previousRequestCursor,
+                checkpoint.apiCursor,
+              )
+            : checkpoint.apiCursor;
+        demotedToSafeSize = true;
+        requestSize = SYNC_PAGE_SIZE;
+        console.info(
+          `[x-archive] ${category} 第 ${pageNumber + 1} 页返回 ` +
+            `${entryCount} 条，降回安全档从 cursor 复核`,
+        );
+        if (retryCursor !== checkpoint.apiCursor) {
+          checkpoint = { ...checkpoint, apiCursor: retryCursor };
+          if (previousSyncedCountBefore !== undefined) {
+            state = { ...state, syncedCount: previousSyncedCountBefore };
+          }
+          continue;
+        }
+        if (page.posts.length > 0 || page.users.length > 0) {
+          if (!(await authContextIsCurrent(session, profile.id))) {
+            throw new Error("X 账号已切换，本页数据未写入本地归档。");
+          }
+          await commitSyncPage({
+            posts: page.posts,
+            users: page.users,
+            state,
+          });
+        }
+        continue;
+      }
 
       if (complete) {
         const completedCheckpoint: SyncCheckpoint = {
@@ -367,6 +442,15 @@ async function syncCategory(
           phase: "complete",
           lastSyncedAt: Date.now(),
           errorMessage: undefined,
+          // 全量收尾时记录完成时间：关注列表的手动同步据此决定是否
+          // 还需要全量（新鲜窗口内只做增量）。增量收尾沿用旧值。
+          lastFullSyncedAt:
+            checkpoint.mode === "full" ? Date.now() : state.lastFullSyncedAt,
+          // 全量必须写入本次清理数（含 0），否则上一次的 N 会永远挂在状态栏。
+          lastCleanupRemoved:
+            checkpoint.mode === "full"
+              ? 0
+              : state.lastCleanupRemoved,
         };
         if (!(await authContextIsCurrent(session, profile.id))) {
           throw new Error("X 账号已切换，本页数据未写入本地归档。");
@@ -384,14 +468,39 @@ async function syncCategory(
           checkpoint,
           nextSyncedCount,
         );
-        state = completedState;
+        // X 对已删除的推文仍返回条目（内容换成墓碑），上面的按缺席清理
+        // 永远扫不到它们；按本轮收集的失效 sortIndex 精确清除。关注列表
+        // 的失效用户可能只是受保护或受限，保守起见不参与。
+        const sweptTombstones =
+          category !== "following" &&
+          fullSyncSweepEligible(checkpoint, nextSyncedCount)
+            ? await sweepUnavailablePosts(
+                profile.id,
+                category,
+                [...deadSortIndexes],
+              )
+            : 0;
+        const removedTotal = swept + sweptTombstones;
+        const wasFull = checkpoint.mode === "full";
         checkpoint = completedCheckpoint;
+        if (wasFull) {
+          state = { ...completedState, lastCleanupRemoved: removedTotal };
+          await putSyncState(state);
+        } else {
+          state = completedState;
+        }
         const stored = (await getCategoryCounts(profile.id))[category];
         console.info(
           `[x-archive] ${category} 同步结束：共 ${pageNumber + 1} 页、` +
             `X 累计返回 ${nextSyncedCount} 条、本地实存 ${stored} 条、` +
             `不可归档 ${nextUnavailableCount} 条` +
-            (swept > 0 ? `、清理已移除 ${swept} 条` : "") +
+            (removedTotal > 0
+              ? `、清理 ${removedTotal} 条${
+                  sweptTombstones > 0
+                    ? `（其中失效推文 ${sweptTombstones} 条）`
+                    : ""
+                }`
+              : "") +
             (stored < nextSyncedCount
               ? `。差额 ${nextSyncedCount - stored} 条为 X 跨页重复返回`
               : ""),
@@ -418,6 +527,8 @@ async function syncCategory(
         users: page.users,
         state: nextState,
       });
+      previousRequestCursor = checkpoint.apiCursor;
+      previousSyncedCountBefore = state.syncedCount;
       checkpoint = nextCheckpoint;
       state = nextState;
       seenCursors.add(nextCursor);
@@ -489,8 +600,7 @@ async function scheduleSync(
         ? decodeCheckpoint(existing.cursor, "incremental")
         : null;
       const protocolChanged = Boolean(
-        item === "like" &&
-          previousCheckpoint &&
+        previousCheckpoint &&
           requiresProtocolFullSync(
             previousCheckpoint.protocolRevision,
             currentProtocolRevision,

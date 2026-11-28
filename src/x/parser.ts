@@ -17,6 +17,11 @@ export interface ParsedTimelinePage {
    * 失败，静默丢弃会让"归档数量和 X 上显示的对不上"永远查不出原因。
    */
   unavailableCount: number;
+  /**
+   * 失效条目在时间线里的 sortIndex。条目还在、内容已被 X 换成墓碑，
+   * 全量同步收尾时按它精确删除本地对应的已存记录。
+   */
+  unavailableSortIndexes: string[];
   bottomCursor: string | null;
   topSortIndex: string | null;
   sortIndexes: string[];
@@ -592,6 +597,7 @@ export function parseTimelinePage(
   const posts = new Map<string, ArchivedPost>();
   const users = new Map<string, ArchivedUser>();
   const sortIndexes: string[] = [];
+  const unavailableSortIndexes: string[] = [];
   let unrecognizedItems = 0;
   let unavailableCount = 0;
 
@@ -612,6 +618,7 @@ export function parseTimelinePage(
       else posts.set(parsed.id, parsed as ArchivedPost);
     } else if (itemIsKnownUnavailable(item.itemContent, category)) {
       unavailableCount += 1;
+      if (item.sortIndex) unavailableSortIndexes.push(item.sortIndex);
     } else {
       unrecognizedItems += 1;
     }
@@ -627,6 +634,7 @@ export function parseTimelinePage(
     posts: [...posts.values()],
     users: [...users.values()],
     unavailableCount,
+    unavailableSortIndexes,
     bottomCursor: timeline.bottomCursor,
     topSortIndex:
       sortIndexes.reduce<string | null>((highest, current) => {

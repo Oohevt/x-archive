@@ -17,7 +17,6 @@ import {
   type DateRangePreset,
 } from "../data/filters";
 import {
-  APP_PORT_NAME,
   isExtensionRuntimeAvailable,
   sendExtensionMessage,
   type AuthStatusResponse,
@@ -33,18 +32,27 @@ import type {
 } from "../shared/types";
 import { removeActionEntityId } from "../components/removeAction";
 import {
+  isCursorKnown,
+  resolveSelectedItem,
+  shouldResetPagerOnCountChange,
+} from "../components/pagerNavigation";
+import {
   enterPreview,
   getDefaultArchiveViewMode,
   leavePreview,
 } from "./archivePresentation";
 import {
   createCategorySyncRequest,
-  formatCategorySyncProgress,
-  formatUnavailableNote,
+  deriveSyncStatus,
   getCategorySyncState,
   shouldAutoSync,
   isCategorySyncRunning,
+  type SyncStatusTone,
 } from "./syncPresentation";
+import {
+  useArchiveConnection,
+  useAuthRefresh,
+} from "./useArchiveRuntime";
 
 const EMPTY_COUNTS: CategoryCounts = {
   bookmark: 0,
@@ -59,12 +67,14 @@ const ALL_SYNC_CATEGORIES: readonly ArchiveCategory[] = [
 ];
 
 const PAGE_SIZE = 100;
-const PORT_HEARTBEAT_MS = 22_000;
-const PORT_RECONNECT_MS = 1_500;
 
 interface OwnerResult<T> {
   ownerId: string | null;
   value: T;
+}
+
+interface FilteredCountResult extends OwnerResult<number> {
+  filterKey: string;
 }
 
 const EMPTY_ITEMS_RESULT: OwnerResult<ArchiveItem[]> = {
@@ -103,6 +113,10 @@ export interface ArchiveController {
   setDateRange: (range: DateRangePreset) => void;
   setAuthorFilter: (author: { id: string; name: string } | null) => void;
   setSearch: (search: string) => void;
+  /** 按媒体类型筛选推文；null 不筛。GIF 计入"视频"。 */
+  setMediaFilter: (media: "image" | "video" | null) => void;
+  /** 当前是否有生效的筛选条件，筛选后空态的展示依赖它。 */
+  filtersActive: boolean;
   /** 当前作者筛选的显示名，未筛选时为 null。 */
   authorName: string | null;
   /** 当前筛选下的条数，用于分页与结果提示。 */
@@ -114,6 +128,8 @@ export interface ArchiveController {
   hasNextPage: boolean;
   previousPage: () => void;
   nextPage: () => void;
+  /** 跳到第 page 页（从 1 起），越界时收敛到边界。 */
+  jumpToPage: (page: number) => void;
   selectedItem: ArchiveItem | null;
   selectItem: (item: ArchiveItem) => void;
   detailOpen: boolean;
@@ -128,15 +144,18 @@ export interface ArchiveController {
   isSyncing: boolean;
   syncStates: SyncState[];
   statusLabel: string;
-  statusTone: "success" | "working" | "error" | "idle";
+  statusTone: SyncStatusTone;
   errorMessage: string | null;
   connect: () => Promise<void>;
-  sync: () => Promise<void>;
+  /**
+   * 同步当前分类。默认增量；传 { full: true } 强制全量——收尾时会清理
+   * X 上已删除或已取消的记录，即"整理失效推文"。
+   */
+  sync: (options?: { full?: boolean }) => Promise<void>;
   removeItem: (item: ArchiveItem) => Promise<void>;
 }
 
 export function useArchive(): ArchiveController {
-  const isExtension = isExtensionRuntimeAvailable();
   const [category, setCategoryState] = useState<ArchiveCategory>("like");
   const [viewMode, setViewModeState] = useState<ViewMode>(() =>
     getDefaultArchiveViewMode("like"),
@@ -149,19 +168,30 @@ export function useArchive(): ArchiveController {
   const [pageCursors, setPageCursors] = useState<
     Array<CategoryPageCursor | undefined>
   >([undefined]);
+  /**
+   * 用 offset 定位的页码。游标只有顺序翻过才会留下，跳页落在没去过的
+   * 页时没有游标可用，只能按 offset 扫；值为 null 表示当前页由游标定位。
+   */
+  const [offsetPage, setOffsetPage] = useState<number | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
   const [seededProfile, setSeededProfile] = useState<AccountProfile | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
   const [isRequestingSync, setIsRequestingSync] = useState(false);
+  /** 点过"整理失效推文"之后置位：让同步状态显示"整理中"而非"同步中"。 */
+  const [tidyArmed, setTidyArmed] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const authRequestRef = useRef(0);
   /** 因选中而自动切到预览之前的视图，收起预览时用于回退。 */
   const viewModeBeforePreviewRef = useRef<ViewMode | null>(null);
   /** 供筛选入口读取当前条件，避免把 filters 塞进每个 useCallback 的依赖。 */
   const filtersRef = useRef<ArchiveFilters>({});
   /** 自动连接与自动同步每次打开页面只尝试一次，不随焦点变化重复触发。 */
   const autoStartedRef = useRef(false);
+  /** 用于判断归档条数是否变化，变化则作废已记录的翻页游标。 */
+  const pagerCountRef = useRef<number | null>(null);
+
+  const isExtension = isExtensionRuntimeAvailable();
+  const { authStatus, refreshAuth } = useAuthRefresh(isExtension, setActionError);
+  useArchiveConnection(isExtension);
 
   const storedProfile = useLiveQuery<
     AccountProfile | null,
@@ -174,9 +204,10 @@ export function useArchive(): ArchiveController {
 
   filtersRef.current = filters;
   const filtering = hasActiveFilters(filters);
-  const filterKey = `${filters.range ?? "all"}:${filters.authorId ?? ""}:${filters.search ?? ""}`;
+  const filterKey = `${filters.range ?? "all"}:${filters.authorId ?? ""}:${filters.search ?? ""}:${filters.media ?? "any"}`;
   const pageCursor = filtering ? undefined : pageCursors[pageIndex];
-  const pageKey = `${ownerId ?? ""}:${category}:${sortOrder}:${filterKey}:${pageIndex}:${pageCursor?.sortIndex ?? "start"}:${pageCursor?.id ?? "start"}`;
+  const locateByOffset = !filtering && offsetPage === pageIndex;
+  const pageKey = `${ownerId ?? ""}:${category}:${sortOrder}:${filterKey}:${pageIndex}:${locateByOffset ? "offset" : pageCursor?.sortIndex ?? "start"}:${pageCursor?.id ?? "start"}`;
   const itemResult = useLiveQuery<
     PagedItemsResult,
     PagedItemsResult
@@ -186,8 +217,9 @@ export function useArchive(): ArchiveController {
       if (!queryOwnerId) return Promise.resolve(EMPTY_PAGED_ITEMS_RESULT);
       return getCategoryItems(queryOwnerId, category, {
         limit: PAGE_SIZE,
-        cursor: pageCursor,
-        offset: filtering ? pageIndex * PAGE_SIZE : 0,
+        cursor: locateByOffset ? undefined : pageCursor,
+        offset:
+          filtering || locateByOffset ? pageIndex * PAGE_SIZE : 0,
         sortOrder,
         filters,
       }).then(
@@ -198,16 +230,26 @@ export function useArchive(): ArchiveController {
     EMPTY_PAGED_ITEMS_RESULT,
   );
 
-  const filteredCountResult = useLiveQuery<OwnerResult<number>, OwnerResult<number>>(
+  const countQueryKey = `${category}:${filterKey}`;
+  const filteredCountResult = useLiveQuery<
+    FilteredCountResult,
+    FilteredCountResult
+  >(
     () => {
       const queryOwnerId = ownerId;
-      if (!queryOwnerId) return Promise.resolve({ ownerId: "", value: 0 });
+      if (!queryOwnerId) {
+        return Promise.resolve({ ownerId: "", filterKey: "", value: 0 });
+      }
       return countCategoryItems(queryOwnerId, category, filters).then(
-        (value) => ({ ownerId: queryOwnerId, value }),
+        (value) => ({
+          ownerId: queryOwnerId,
+          filterKey: countQueryKey,
+          value,
+        }),
       );
     },
     [ownerId, category, filterKey],
-    { ownerId: "", value: 0 },
+    { ownerId: "", filterKey: "", value: 0 },
   );
 
   const countResult = useLiveQuery<
@@ -269,7 +311,13 @@ export function useArchive(): ArchiveController {
     setDetailOpen(false);
     setPageIndex(0);
     setPageCursors([undefined]);
+    setOffsetPage(null);
+    pagerCountRef.current = null;
   }, [ownerId]);
+
+  useEffect(() => {
+    pagerCountRef.current = null;
+  }, [category]);
 
   useEffect(() => {
     if (isExtension) return;
@@ -277,6 +325,10 @@ export function useArchive(): ArchiveController {
       .then((profile) => {
         if (profile) setSeededProfile(profile);
       })
+      // 开发期演示：?seed-bulk 注入数百条带视频的批量数据，供翻页与
+      // 悬停预览在真实量级下检查。动态导入保持扩展构建不受影响。
+      .then(() => import("../data/seedBulkDemo"))
+      .then(({ seedBulkDemoIfRequested }) => seedBulkDemoIfRequested())
       .catch((error: unknown) => {
         setActionError(
           error instanceof Error ? error.message : "演示数据初始化失败。",
@@ -284,121 +336,17 @@ export function useArchive(): ArchiveController {
       });
   }, [isExtension]);
 
+  const selectedItem = useMemo(
+    () => resolveSelectedItem(items, selectedId),
+    [items, selectedId],
+  );
+
   useEffect(() => {
-    if (!isExtension) return;
-
-    let disposed = false;
-    let port: chrome.runtime.Port | null = null;
-    let heartbeatTimer: number | null = null;
-    let reconnectTimer: number | null = null;
-
-    const clearHeartbeat = () => {
-      if (heartbeatTimer !== null) window.clearInterval(heartbeatTimer);
-      heartbeatTimer = null;
-    };
-
-    const scheduleReconnect = () => {
-      if (disposed || reconnectTimer !== null) return;
-      reconnectTimer = window.setTimeout(() => {
-        reconnectTimer = null;
-        connectPort();
-      }, PORT_RECONNECT_MS);
-    };
-
-    const connectPort = () => {
-      if (disposed) return;
-      try {
-        const nextPort = chrome.runtime.connect({ name: APP_PORT_NAME });
-        port = nextPort;
-        const progressListener = () => {
-          // Progress is persisted in IndexedDB and rendered by useLiveQuery.
-        };
-        const disconnectListener = () => {
-          void chrome.runtime.lastError;
-          clearHeartbeat();
-          nextPort.onMessage.removeListener(progressListener);
-          nextPort.onDisconnect.removeListener(disconnectListener);
-          if (port === nextPort) port = null;
-          scheduleReconnect();
-        };
-
-        nextPort.onMessage.addListener(progressListener);
-        nextPort.onDisconnect.addListener(disconnectListener);
-        nextPort.postMessage({ type: "x-archive:keepalive" });
-        heartbeatTimer = window.setInterval(() => {
-          try {
-            nextPort.postMessage({ type: "x-archive:keepalive" });
-          } catch {
-            clearHeartbeat();
-            scheduleReconnect();
-          }
-        }, PORT_HEARTBEAT_MS);
-      } catch {
-        port = null;
-        scheduleReconnect();
-      }
-    };
-
-    connectPort();
-
-    return () => {
-      disposed = true;
-      clearHeartbeat();
-      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
-      if (port) {
-        try {
-          port.disconnect();
-        } catch {
-          // The service worker may already have closed the port during reload.
-        }
-      }
-    };
-  }, [isExtension]);
-
-  const refreshAuth = useCallback(async () => {
-    if (!isExtension) return;
-    const requestId = ++authRequestRef.current;
-    try {
-      const response = await sendExtensionMessage<AuthStatusResponse>({
-        type: "auth:get-status",
-      });
-      if (requestId !== authRequestRef.current) return;
-      if (response.ok) {
-        setAuthStatus(response.data);
-        setActionError(null);
-      } else {
-        setActionError(response.error);
-      }
-    } catch (error) {
-      if (requestId !== authRequestRef.current) return;
-      setAuthStatus(null);
-      setActionError(
-        error instanceof Error ? error.message : "无法读取 X 连接状态。",
-      );
+    if (!selectedId || items.length === 0) return;
+    if (!items.some((item) => item.id === selectedId)) {
+      setSelectedId(null);
+      setDetailOpen(false);
     }
-  }, [isExtension]);
-
-  useEffect(() => {
-    void refreshAuth();
-    if (!isExtension) return;
-
-    const handleFocus = () => void refreshAuth();
-    const handleVisibility = () => {
-      if (document.visibilityState === "visible") void refreshAuth();
-    };
-
-    window.addEventListener("focus", handleFocus);
-    document.addEventListener("visibilitychange", handleVisibility);
-    return () => {
-      authRequestRef.current += 1;
-      window.removeEventListener("focus", handleFocus);
-      document.removeEventListener("visibilitychange", handleVisibility);
-    };
-  }, [isExtension, refreshAuth]);
-
-  const selectedItem = useMemo(() => {
-    if (items.length === 0) return null;
-    return items.find((item) => item.id === selectedId) ?? items[0];
   }, [items, selectedId]);
 
   const connected = isExtension
@@ -410,11 +358,25 @@ export function useArchive(): ArchiveController {
     : Boolean(profile);
   const canBrowseLocally = Boolean(profile);
   const currentCount = counts[category];
+  useEffect(() => {
+    if (countResult.ownerId !== ownerId) return;
+    if (shouldResetPagerOnCountChange(pagerCountRef.current, currentCount)) {
+      setPageIndex(0);
+      setPageCursors([undefined]);
+      setOffsetPage(null);
+    }
+    pagerCountRef.current = currentCount;
+  }, [ownerId, currentCount, countResult.ownerId]);
   /** 分页要按筛选后的条数算，否则会多出翻不到的空白页。 */
   const visibleCount =
-    filteredCountResult.ownerId === ownerId
+    filteredCountResult.ownerId === ownerId &&
+    filteredCountResult.filterKey === countQueryKey
       ? filteredCountResult.value
-      : currentCount;
+      : filtering
+        ? 0
+        : currentCount;
+  /** 分页器按筛选后的条数算总页数，跳页越界时也用它收敛。 */
+  const totalPages = Math.max(1, Math.ceil(visibleCount / PAGE_SIZE));
   const categorySyncState = getCategorySyncState(syncStates, category);
   const categoryIsRunning = isCategorySyncRunning(categorySyncState);
   const errorState =
@@ -423,45 +385,35 @@ export function useArchive(): ArchiveController {
     categorySyncState?.phase === "rate-limited" ? categorySyncState : null;
   const lastSyncedAt = categorySyncState?.lastSyncedAt ?? null;
   const isSyncing = isRequestingSync || categoryIsRunning;
+  useEffect(() => {
+    // 同步结束后解除"整理中"标记，下一次手动全量再置位。
+    if (!isSyncing) setTidyArmed(false);
+  }, [isSyncing]);
+  const tidyRunning = tidyArmed && isSyncing;
 
-  let statusLabel = "等待连接";
-  let statusTone: ArchiveController["statusTone"] = "idle";
-  const formattedCount = currentCount.toLocaleString("zh-CN");
-  if (isLoadingLocalArchive) {
-    statusLabel = "正在读取本地归档";
-    statusTone = "working";
-  } else if (isConnecting) {
-    statusLabel = "正在连接";
-    statusTone = "working";
-  } else if (isSyncing) {
-    statusLabel = formatCategorySyncProgress(currentCount);
-    statusTone = "working";
-  } else if (errorState) {
-    statusLabel = "同步失败";
-    statusTone = "error";
-  } else if (rateLimitedState) {
-    statusLabel = "稍后重试";
-    statusTone = "error";
-  } else if (connected && (lastSyncedAt || currentCount > 0)) {
-    const note = formatUnavailableNote(categorySyncState);
-    statusLabel = note
-      ? `已同步 · ${formattedCount}（另有 ${note}）`
-      : `已同步 · ${formattedCount}`;
-    statusTone = "success";
-  } else if (connected) {
-    statusLabel = `已连接 · ${formattedCount}`;
-    statusTone = "success";
-  } else if (canBrowseLocally) {
-    statusLabel = `仅本地 · ${formattedCount}`;
-  }
+  const { label: statusLabel, tone: statusTone } = deriveSyncStatus({
+    isLoadingLocalArchive,
+    isConnecting,
+    isSyncing,
+    hasCategoryError: errorState !== null,
+    isRateLimited: rateLimitedState !== null,
+    connected,
+    canBrowseLocally,
+    currentCount,
+    lastSyncedAt,
+    categoryState: categorySyncState,
+    isTidying: tidyRunning,
+    checkedCount: categorySyncState?.syncedCount ?? 0,
+  });
 
   const setCategory = useCallback((nextCategory: ArchiveCategory) => {
     setCategoryState(nextCategory);
     setViewMode(getDefaultArchiveViewMode(nextCategory));
-    // 作者筛选跨分类没有意义，换分类时一并清掉。
+    // 作者与媒体筛选跨分类没有意义（关注没有媒体），换分类时一并清掉。
     setFiltersState((current) => {
       const next = { ...current };
       delete next.authorId;
+      delete next.media;
       return next;
     });
     setAuthorName(null);
@@ -469,6 +421,7 @@ export function useArchive(): ArchiveController {
     setDetailOpen(false);
     setPageIndex(0);
     setPageCursors([undefined]);
+    setOffsetPage(null);
   }, []);
 
   /** 改变筛选条件会重排结果集，必须回到第一页并清掉已选中项。 */
@@ -478,6 +431,7 @@ export function useArchive(): ArchiveController {
     setDetailOpen(false);
     setPageIndex(0);
     setPageCursors([undefined]);
+    setOffsetPage(null);
   }, []);
 
   /**
@@ -516,12 +470,24 @@ export function useArchive(): ArchiveController {
     [setFilters],
   );
 
+  /** 按媒体类型筛选：null 取消。GIF 归入"视频"。 */
+  const setMediaFilter = useCallback(
+    (media: "image" | "video" | null) => {
+      const next = { ...filtersRef.current };
+      if (media) next.media = media;
+      else delete next.media;
+      setFilters(next);
+    },
+    [setFilters],
+  );
+
   const setSortOrder = useCallback((nextOrder: ArchiveSortOrder) => {
     setSortOrderState(nextOrder);
     setSelectedId(null);
     setDetailOpen(false);
     setPageIndex(0);
     setPageCursors([undefined]);
+    setOffsetPage(null);
   }, []);
 
   /**
@@ -564,10 +530,13 @@ export function useArchive(): ArchiveController {
     [closeDetail, detailOpen, selectedId, viewMode],
   );
   const previousPage = useCallback(() => {
-    setPageIndex((index) => Math.max(0, index - 1));
+    const target = Math.max(0, pageIndex - 1);
+    // 跳页落到的页可能没有游标，往回走一步也未必有；没有就继续 offset。
+    setOffsetPage(isCursorKnown(pageCursors, target) ? null : target);
+    setPageIndex(target);
     setSelectedId(null);
     setDetailOpen(false);
-  }, []);
+  }, [pageCursors, pageIndex]);
   const nextPage = useCallback(() => {
     const lastItem = items.at(-1);
     if (!lastItem) return;
@@ -581,10 +550,26 @@ export function useArchive(): ArchiveController {
       next[pageIndex + 1] = nextCursor;
       return next;
     });
+    // 下一页的游标刚由当前页末条生成，必然走游标定位。
+    setOffsetPage(null);
     setPageIndex((index) => index + 1);
     setSelectedId(null);
     setDetailOpen(false);
   }, [items, pageIndex]);
+
+  /** 输入页码直接跳转。没去过的页没有游标，改用 offset 定位。 */
+  const jumpToPage = useCallback(
+    (page: number) => {
+      const target =
+        Math.min(Math.max(page, 1), Math.max(1, totalPages)) - 1;
+      if (target === pageIndex) return;
+      setOffsetPage(isCursorKnown(pageCursors, target) ? null : target);
+      setPageIndex(target);
+      setSelectedId(null);
+      setDetailOpen(false);
+    },
+    [pageCursors, pageIndex, totalPages],
+  );
 
   const connect = useCallback(async () => {
     if (!isExtension) return;
@@ -628,7 +613,8 @@ export function useArchive(): ArchiveController {
       });
     }
     if (!status.ok || !status.data.connected) return;
-    setAuthStatus(status.data);
+    // 连接状态统一由 useAuthRefresh 持有，这里拉一次让它反映到 UI。
+    await refreshAuth();
 
     const states = await Promise.all(
       ALL_SYNC_CATEGORIES.map((item) =>
@@ -645,24 +631,28 @@ export function useArchive(): ArchiveController {
 
     // 不带 category：自动同步覆盖三个分类，而手动按钮只同步当前分类。
     await sendExtensionMessage<SyncStartResponse>({ type: "sync:start" });
-  }, [isExtension]);
+  }, [isExtension, refreshAuth]);
 
   useEffect(() => {
     void autoStart();
   }, [autoStart]);
 
-  const sync = useCallback(async () => {
+  const sync = useCallback(async (options?: { full?: boolean }) => {
     if (!isExtension || !connected || isRequestingSync) return;
     setIsRequestingSync(true);
     setActionError(null);
     try {
       const response = await sendExtensionMessage<SyncStartResponse>({
-        ...createCategorySyncRequest(category, currentCount),
+        ...createCategorySyncRequest(category, currentCount, {
+          forceFull: options?.full === true,
+          lastFullSyncedAt: categorySyncState?.lastFullSyncedAt,
+        }),
       });
       if (!response.ok) throw new Error(response.error);
       if (!response.data.accepted) {
         throw new Error("当前已有同步任务正在运行。");
       }
+      if (options?.full) setTidyArmed(true);
     } catch (error) {
       setActionError(error instanceof Error ? error.message : "同步启动失败。");
     } finally {
@@ -670,6 +660,7 @@ export function useArchive(): ArchiveController {
     }
   }, [
     category,
+    categorySyncState,
     connected,
     currentCount,
     isExtension,
@@ -706,15 +697,18 @@ export function useArchive(): ArchiveController {
     setDateRange,
     setAuthorFilter,
     setSearch,
+    setMediaFilter,
+    filtersActive: filtering,
     authorName,
     visibleCount,
     items,
     currentPage: pageIndex + 1,
-    totalPages: Math.max(1, Math.ceil(visibleCount / PAGE_SIZE)),
+    totalPages,
     hasPreviousPage: pageIndex > 0,
     hasNextPage: (pageIndex + 1) * PAGE_SIZE < visibleCount,
     previousPage,
     nextPage,
+    jumpToPage,
     selectedItem,
     selectItem,
     detailOpen,

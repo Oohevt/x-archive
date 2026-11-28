@@ -16,6 +16,7 @@ import {
   upsertPosts,
   upsertUsers,
   sweepRecordsMissingSince,
+  sweepUnavailablePosts,
   countCategoryItems,
 } from "../src/data/db";
 import type {
@@ -500,6 +501,7 @@ describe("sweepRecordsMissingSince", () => {
     ).resolves.toBe(1);
   });
 
+
   it("起始时间无效时不删除任何东西", async () => {
     await archiveDb.users.bulkPut([follower("safe", 1_000)]);
 
@@ -510,6 +512,41 @@ describe("sweepRecordsMissingSince", () => {
       sweepRecordsMissingSince(OWNER, "following", Number.NaN),
     ).resolves.toBe(0);
     await expect(archiveDb.users.count()).resolves.toBe(1);
+  });
+});
+
+describe("sweepUnavailablePosts", () => {
+  it("仅删除同账号同分类且 sortIndex 命中的记录", async () => {
+    await archiveDb.posts.bulkPut([
+      post("owner-a", "bookmark", "1", "300"),
+      post("owner-a", "bookmark", "2", "299"),
+      post("owner-a", "like", "3", "300"),
+      post("owner-b", "bookmark", "4", "300"),
+    ]);
+
+    await expect(
+      sweepUnavailablePosts("owner-a", "bookmark", ["300", "888"]),
+    ).resolves.toBe(1);
+
+    const remaining = await archiveDb.posts.toArray();
+    expect(remaining.map((item) => item.id).sort()).toEqual([
+      "owner-a:bookmark:2",
+      "owner-a:like:3",
+      "owner-b:bookmark:4",
+    ]);
+  });
+
+  it("空列表与空 sortIndex 不删除任何东西", async () => {
+    await archiveDb.posts.bulkPut([
+      post("owner-a", "bookmark", "1", "300"),
+      post("owner-a", "bookmark", "2", ""),
+    ]);
+
+    await expect(sweepUnavailablePosts("owner-a", "bookmark", [])).resolves.toBe(0);
+    await expect(
+      sweepUnavailablePosts("owner-a", "bookmark", [""]),
+    ).resolves.toBe(0);
+    await expect(archiveDb.posts.count()).resolves.toBe(2);
   });
 });
 

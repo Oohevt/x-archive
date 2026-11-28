@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { safeImageUrl, sizedImageUrl } from "../src/components/safeImageUrl";
+import {
+  previewVideoUrl,
+  safeImageUrl,
+  sizedImageUrl,
+} from "../src/components/safeImageUrl";
 
 describe("sizedImageUrl", () => {
   it("为 X 图床补上尺寸参数，避免缩略图拉原图", () => {
@@ -37,5 +41,39 @@ describe("sizedImageUrl", () => {
     expect(safeImageUrl("https://pbs.twimg.com/media/abc.jpg")).toBe(
       "https://pbs.twimg.com/media/abc.jpg",
     );
+  });
+});
+
+describe("previewVideoUrl", () => {
+  it("选最低码率的变体，悬停预览追求秒开", () => {
+    // variants 按码率降序，末位即最低档。
+    expect(
+      previewVideoUrl({
+        url: "https://video.twimg.com/tweet-video/high.mp4",
+        variants: [
+          {
+            url: "https://video.twimg.com/tweet-video/high.mp4",
+            bitrate: 2_176_000,
+            label: "720p",
+          },
+          {
+            url: "https://video.twimg.com/tweet-video/low.mp4",
+            bitrate: 320_000,
+            label: "240p",
+          },
+        ],
+      }),
+    ).toBe("https://video.twimg.com/tweet-video/low.mp4");
+  });
+
+  it("旧记录没有变体时退回主源", () => {
+    expect(
+      previewVideoUrl({ url: "https://video.twimg.com/tweet-video/single.mp4" }),
+    ).toBe("https://video.twimg.com/tweet-video/single.mp4");
+  });
+
+  it("非受信域名与缺失媒体不可用", () => {
+    expect(previewVideoUrl(undefined)).toBeUndefined();
+    expect(previewVideoUrl({ url: "https://evil.example.com/a.mp4" })).toBeUndefined();
   });
 });

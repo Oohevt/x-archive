@@ -423,6 +423,31 @@ export async function sweepRecordsMissingSince(
     .delete();
 }
 
+/**
+ * 删除本地归档中已被 X 换成墓碑的推文。时间线对已删除的推文仍会返回
+ * 条目（内容是墓碑），sweepRecordsMissingSince 因此永远不会碰到它们；
+ * 这里的入参是本轮全量同步里失效条目的 sortIndex，与本地记录逐字一致，
+ * 命中即删除——不匹配的记录（含其他账号、其他分类）一律不动。
+ */
+export async function sweepUnavailablePosts(
+  ownerId: string,
+  category: "bookmark" | "like",
+  sortIndexes: readonly string[],
+): Promise<number> {
+  const unique = [...new Set(sortIndexes)].filter((key) => key !== "");
+  let removed = 0;
+  // anyOf 的键列表分块下发，超大归档一次塞几十万个键没有意义。
+  const CHUNK_SIZE = 500;
+  for (let start = 0; start < unique.length; start += CHUNK_SIZE) {
+    removed += await archiveDb.posts
+      .where("sortIndex")
+      .anyOf(unique.slice(start, start + CHUNK_SIZE))
+      .filter((post) => post.ownerId === ownerId && post.category === category)
+      .delete();
+  }
+  return removed;
+}
+
 /** 删除一条归档记录。X 侧操作成功后调用，让本地立刻反映结果。 */
 export async function deleteArchivedItem(
   ownerId: string,

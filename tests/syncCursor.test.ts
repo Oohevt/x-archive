@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   classifyTimelineCursor,
+  cursorToRetryAfterDemote,
   hasResumableFullCursor,
   requiresProtocolFullSync,
+  shouldDemotePageSize,
+  shouldDemoteShortPage,
   syncPageIsTerminal,
 } from "../src/background/syncCursor";
 
@@ -58,12 +61,12 @@ describe("hasResumableFullCursor", () => {
 });
 
 describe("requiresProtocolFullSync", () => {
-  it("旧版 checkpoint 在点赞协议升级后必须重新全量同步一次", () => {
+  it("协议字符串变化时必须重新全量，三个分类都适用", () => {
     expect(requiresProtocolFullSync("", "likes:Ov0p:page-size:20")).toBe(true);
     expect(
       requiresProtocolFullSync(
-        "likes:xA8fDI:page-size:100",
-        "likes:Ov0p:page-size:20",
+        "bookmark:old:schema:3",
+        "bookmark:old:schema:4",
       ),
     ).toBe(true);
     expect(
@@ -106,6 +109,74 @@ describe("syncPageIsTerminal", () => {
   it("增量同步碰到上次的边界时终止", () => {
     expect(syncPageIsTerminal({ ...base, reachedPreviousData: true })).toBe(
       true,
+    );
+  });
+});
+
+describe("shouldDemotePageSize", () => {
+  const base = {
+    complete: true,
+    reachedPreviousData: false,
+    requestSize: 50,
+    safeSize: 20,
+    alreadyDemoted: false,
+  };
+
+  it("大档位上的终止信号不可信，先降档复核", () => {
+    // X 在 count 偏大时会截断页面并给出指向空页的 cursor，把同步骗停。
+    expect(shouldDemotePageSize(base)).toBe(true);
+  });
+
+  it("安全档下的终止可信", () => {
+    expect(shouldDemotePageSize({ ...base, requestSize: 20 })).toBe(false);
+  });
+
+  it("未触发终止时不降档，继续翻页", () => {
+    expect(shouldDemotePageSize({ ...base, complete: false })).toBe(false);
+  });
+
+  it("增量碰到边界按位置判定，任何档位都可信", () => {
+    expect(
+      shouldDemotePageSize({ ...base, reachedPreviousData: true }),
+    ).toBe(false);
+  });
+
+  it("已降档过就不再重复复核", () => {
+    expect(shouldDemotePageSize({ ...base, alreadyDemoted: true })).toBe(false);
+  });
+});
+
+describe("shouldDemoteShortPage", () => {
+  const base = {
+    entryCount: 20,
+    requestSize: 50,
+    safeSize: 20,
+    alreadyDemoted: false,
+    reachedPreviousData: false,
+  };
+
+  it("大档位不满页先降档，避免截断后的条目被跳过", () => {
+    expect(shouldDemoteShortPage(base)).toBe(true);
+  });
+
+  it("满页、空页、安全档、已降档、碰到边界都不走这条", () => {
+    expect(shouldDemoteShortPage({ ...base, entryCount: 50 })).toBe(false);
+    expect(shouldDemoteShortPage({ ...base, entryCount: 0 })).toBe(false);
+    expect(shouldDemoteShortPage({ ...base, requestSize: 20 })).toBe(false);
+    expect(shouldDemoteShortPage({ ...base, alreadyDemoted: true })).toBe(false);
+    expect(
+      shouldDemoteShortPage({ ...base, reachedPreviousData: true }),
+    ).toBe(false);
+  });
+});
+
+describe("cursorToRetryAfterDemote", () => {
+  it("空页复核退回上一页 cursor，没有上一页时就地重试", () => {
+    expect(cursorToRetryAfterDemote("cursor-a", "cursor-empty")).toBe(
+      "cursor-a",
+    );
+    expect(cursorToRetryAfterDemote(undefined, "cursor-empty")).toBe(
+      "cursor-empty",
     );
   });
 });
