@@ -34,7 +34,9 @@ export function SearchBox({
 
   return (
     <div className="search-box">
-      <Search size={18} strokeWidth={1.9} aria-hidden="true" />
+      <Search size={18} strokeWidth={1.9} aria-hidden="true">
+        <title>搜索归档</title>
+      </Search>
       <input
         ref={inputRef}
         type="search"
@@ -66,6 +68,7 @@ export function SearchBox({
             inputRef.current?.focus();
           }}
           aria-label="清空搜索"
+          title="清空搜索"
         >
           <X size={16} strokeWidth={2.4} />
         </button>

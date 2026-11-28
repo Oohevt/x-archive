@@ -8,3 +8,5 @@ coverage
 
 # 个人归档数据，勿入版本库
 Twillot点赞迁移/
+
+/dist-safari/

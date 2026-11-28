@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 
-import type { ArchiveFilters } from "../data/filters";
+import { VIDEO_DURATION_RANGES, type ArchiveFilters } from "../data/filters";
 
 const RANGE_LABELS: Record<string, string> = {
   thisWeek: "本周",
@@ -26,6 +26,7 @@ export function FilterBar({
   onClearRange,
   onClearSearch,
   onClearMedia,
+  onClearVideoDuration,
 }: {
   filters: ArchiveFilters;
   authorName: string | null;
@@ -34,11 +35,15 @@ export function FilterBar({
   onClearRange: () => void;
   onClearSearch: () => void;
   onClearMedia: () => void;
+  onClearVideoDuration: () => void;
 }) {
   const rangeLabel = filters.range ? RANGE_LABELS[filters.range] : undefined;
   const search = filters.search?.trim();
   const mediaLabel = filters.media ? MEDIA_LABELS[filters.media] : undefined;
-  if (!rangeLabel && !filters.authorId && !search && !mediaLabel) return null;
+  const durationLabel = filters.videoDuration
+    ? VIDEO_DURATION_RANGES[filters.videoDuration].label
+    : null;
+  if (!rangeLabel && !filters.authorId && !search && !mediaLabel && !durationLabel) return null;
 
   return (
     <div className="filter-bar" role="status">
@@ -86,6 +91,18 @@ export function FilterBar({
           aria-label={`取消媒体类型筛选：${mediaLabel}`}
         >
           类型 · {mediaLabel}
+          <X size={14} strokeWidth={2.4} aria-hidden="true" />
+        </button>
+      ) : null}
+      {durationLabel ? (
+        <button
+          className="filter-chip"
+          type="button"
+          onClick={onClearVideoDuration}
+          aria-label={`清除视频时长筛选：${durationLabel}`}
+          title="清除视频时长筛选"
+        >
+          时长 · {durationLabel}
           <X size={14} strokeWidth={2.4} aria-hidden="true" />
         </button>
       ) : null}

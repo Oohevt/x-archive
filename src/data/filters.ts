@@ -3,7 +3,7 @@ import {
   matchesSearchQuery,
   parseSearchQuery,
 } from "./search";
-import type { ArchiveItem } from "../shared/types";
+import type { ArchiveItem, MediaItem } from "../shared/types";
 import { isArchivedUser } from "../shared/types";
 
 export type DateRangePreset =
@@ -22,6 +22,17 @@ export interface DateRange {
 
 export type MediaFilter = "image" | "video";
 
+export const VIDEO_DURATION_RANGES = {
+  under30s: { label: "不到 30 秒", from: 0, to: 30_000 },
+  from30s: { label: "30 秒至不到 1 分钟", from: 30_000, to: 60_000 },
+  from1m: { label: "1 分钟至不到 3 分钟", from: 60_000, to: 180_000 },
+  from3m: { label: "3 分钟及以上", from: 180_000, to: Infinity },
+  from5m: { label: "5 分钟及以上", from: 300_000, to: Infinity },
+  from10m: { label: "10 分钟及以上", from: 600_000, to: Infinity },
+} as const;
+
+export type VideoDurationFilter = keyof typeof VIDEO_DURATION_RANGES;
+
 export interface ArchiveFilters {
   range?: DateRangePreset;
   /** 只看这一个作者的内容。关注分类下即用户本人。 */
@@ -30,6 +41,7 @@ export interface ArchiveFilters {
   search?: string;
   /** 只看某一类媒体的推文：image 有图，video 含视频与 GIF。 */
   media?: MediaFilter;
+  videoDuration?: VideoDurationFilter;
 }
 
 /**
@@ -105,7 +117,8 @@ export function hasActiveFilters(filters: ArchiveFilters): boolean {
     (filters.range && filters.range !== "all") ||
       filters.authorId ||
       (filters.search && filters.search.trim()) ||
-      filters.media,
+      filters.media ||
+      filters.videoDuration,
   );
 }
 
@@ -119,18 +132,14 @@ function mediaMatchesFilter(
 }
 
 /** GIF 本质是循环 mp4，归在"视频"里：用户心智里它就是会动的图。 */
-function postMatchesMedia(item: ArchiveItem, media: MediaFilter): boolean {
+function postMatchesMedia(
+  item: ArchiveItem,
+  matches: (entry: MediaItem) => boolean,
+): boolean {
   if (isArchivedUser(item)) return false;
-  if (item.media.some((entry) => mediaMatchesFilter(entry.type, media))) {
-    return true;
-  }
   // 搜索已经覆盖引用正文；媒体筛选同样看引用，否则「只看视频」会漏掉
   // 自己没带媒体、引用里才有片的条目。
-  return (
-    item.quotedPost?.media.some((entry) =>
-      mediaMatchesFilter(entry.type, media),
-    ) ?? false
-  );
+  return item.media.some(matches) || (item.quotedPost?.media.some(matches) ?? false);
 }
 
 /**
@@ -146,14 +155,28 @@ export function compileFilters(
   const query = filters.search ? parseSearchQuery(filters.search) : null;
   const searching = query !== null && !isEmptySearchQuery(query);
   const media = filters.media;
-  if (!range && !authorId && !searching && !media) return null;
+  const duration = filters.videoDuration
+    ? VIDEO_DURATION_RANGES[filters.videoDuration]
+    : null;
+  const matchesMedia = media
+    ? (entry: MediaItem) => mediaMatchesFilter(entry.type, media)
+    : null;
+  const matchesDuration = duration
+    ? (entry: MediaItem) => {
+        const ms = entry.durationMs;
+        return mediaMatchesFilter(entry.type, "video") &&
+          ms !== undefined && ms > 0 && ms >= duration.from && ms < duration.to;
+      }
+    : null;
+  if (!range && !authorId && !searching && !matchesMedia && !matchesDuration) return null;
 
   return (item) => {
     if (range && (item.createdAt < range.from || item.createdAt >= range.to)) {
       return false;
     }
     if (authorId && itemAuthorId(item) !== authorId) return false;
-    if (media && !postMatchesMedia(item, media)) return false;
+    if (matchesMedia && !postMatchesMedia(item, matchesMedia)) return false;
+    if (matchesDuration && !postMatchesMedia(item, matchesDuration)) return false;
     // 文本比对放最后：前几项是数值与字符串相等，代价远低于全文扫描。
     if (searching && !matchesSearchQuery(query, searchableText(item))) {
       return false;

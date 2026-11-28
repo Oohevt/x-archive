@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "X Archive",
+  "version": "0.1.0",
+  "description": "在 iPhone 上归档和查看自己的 X 点赞、书签和关注。",
+  "permissions": ["activeTab", "scripting"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "X Archive", "default_popup": "popup.html" },
+  "options_ui": { "page": "archive.html" }
+}

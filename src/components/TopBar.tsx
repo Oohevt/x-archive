@@ -9,9 +9,9 @@ import {
 
 import type { ArchiveSortOrder } from "../data/db";
 import { DateRangeFilter } from "./DateRangeFilter";
-import { MediaTypeFilter } from "./MediaTypeFilter";
+import { MediaTypeFilter, VideoDurationFilterControl } from "./MediaTypeFilter";
 import { SearchBox } from "./SearchBox";
-import type { DateRangePreset, MediaFilter } from "../data/filters";
+import type { DateRangePreset, MediaFilter, VideoDurationFilter } from "../data/filters";
 import type { ArchiveCategory, ViewMode } from "../shared/types";
 
 const TITLES: Record<ArchiveCategory, string> = {
@@ -42,6 +42,8 @@ interface TopBarProps {
   /** 媒体类型筛选；null 表示不筛。关注分类没有媒体，控件不渲染。 */
   mediaFilter: MediaFilter | null;
   onMediaFilterChange: (next: MediaFilter | null) => void;
+  videoDuration: VideoDurationFilter | null;
+  onVideoDurationChange: (next: VideoDurationFilter | null) => void;
   onSortOrderChange: (order: ArchiveSortOrder) => void;
   onViewModeChange: (mode: ViewMode) => void;
 }
@@ -66,6 +68,8 @@ export function TopBar({
   onDateRangeChange,
   mediaFilter,
   onMediaFilterChange,
+  videoDuration,
+  onVideoDurationChange,
   onSortOrderChange,
   onViewModeChange,
 }: TopBarProps) {
@@ -94,7 +98,10 @@ export function TopBar({
         </span>
         <DateRangeFilter value={dateRange} onChange={onDateRangeChange} />
         {category !== "following" ? (
-          <MediaTypeFilter value={mediaFilter ?? "all"} onChange={onMediaFilterChange} />
+          <>
+            <MediaTypeFilter value={mediaFilter} onChange={onMediaFilterChange} />
+            <VideoDurationFilterControl value={videoDuration} onChange={onVideoDurationChange} />
+          </>
         ) : null}
         {category !== "following" ? (
           <button
@@ -123,7 +130,7 @@ export function TopBar({
           </button>
         ) : null}
         {isLoadingLocalArchive ? (
-          <button className="primary-button" type="button" disabled>
+          <button className="primary-button" type="button" disabled title="正在读取本地归档">
             <RefreshCw size={20} strokeWidth={1.9} className="is-spinning" />
             读取中
           </button>
@@ -133,6 +140,7 @@ export function TopBar({
             type="button"
             disabled={isSyncing}
             onClick={onSync}
+            title="同步当前分类的 X 归档"
           >
             <RefreshCw
               size={20}
@@ -147,6 +155,7 @@ export function TopBar({
             type="button"
             disabled={isConnecting}
             onClick={onConnect}
+            title="连接浏览器里已登录的 X 账号"
           >
             <RefreshCw
               size={20}
@@ -165,6 +174,7 @@ export function TopBar({
           onClick={() => onViewModeChange("list")}
           aria-pressed={viewMode === "list"}
           aria-label="列表视图"
+          title="列表视图：紧凑浏览归档"
         >
           <List size={19} strokeWidth={2} />
           <span>列表</span>
@@ -175,6 +185,7 @@ export function TopBar({
           onClick={() => onViewModeChange("preview")}
           aria-pressed={viewMode === "preview"}
           aria-label="内容预览视图"
+          title="预览视图：并排显示列表和详情"
         >
           <Images size={19} strokeWidth={2} />
           <span>预览</span>
@@ -185,6 +196,7 @@ export function TopBar({
           onClick={() => onViewModeChange("gallery")}
           aria-pressed={viewMode === "gallery"}
           aria-label="画廊视图"
+          title={category === "following" ? "画廊视图：以卡片浏览关注用户" : "画廊视图：浏览图片和视频"}
         >
           <Grid2X2 size={19} strokeWidth={2} />
           <span>画廊</span>

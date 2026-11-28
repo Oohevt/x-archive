@@ -15,6 +15,8 @@ import {
   hasActiveFilters,
   type ArchiveFilters,
   type DateRangePreset,
+  type MediaFilter,
+  type VideoDurationFilter,
 } from "../data/filters";
 import {
   isExtensionRuntimeAvailable,
@@ -114,7 +116,8 @@ export interface ArchiveController {
   setAuthorFilter: (author: { id: string; name: string } | null) => void;
   setSearch: (search: string) => void;
   /** 按媒体类型筛选推文；null 不筛。GIF 计入"视频"。 */
-  setMediaFilter: (media: "image" | "video" | null) => void;
+  setMediaFilter: (media: MediaFilter | null) => void;
+  setVideoDuration: (duration: VideoDurationFilter | null) => void;
   /** 当前是否有生效的筛选条件，筛选后空态的展示依赖它。 */
   filtersActive: boolean;
   /** 当前作者筛选的显示名，未筛选时为 null。 */
@@ -164,6 +167,8 @@ export function useArchive(): ArchiveController {
   const [filters, setFiltersState] = useState<ArchiveFilters>({});
   const [authorName, setAuthorName] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
   const [pageIndex, setPageIndex] = useState(0);
   const [pageCursors, setPageCursors] = useState<
     Array<CategoryPageCursor | undefined>
@@ -204,7 +209,9 @@ export function useArchive(): ArchiveController {
 
   filtersRef.current = filters;
   const filtering = hasActiveFilters(filters);
-  const filterKey = `${filters.range ?? "all"}:${filters.authorId ?? ""}:${filters.search ?? ""}:${filters.media ?? "any"}`;
+  const filterKey = JSON.stringify([
+    filters.range, filters.authorId, filters.search, filters.media, filters.videoDuration,
+  ]);
   const pageCursor = filtering ? undefined : pageCursors[pageIndex];
   const locateByOffset = !filtering && offsetPage === pageIndex;
   const pageKey = `${ownerId ?? ""}:${category}:${sortOrder}:${filterKey}:${pageIndex}:${locateByOffset ? "offset" : pageCursor?.sortIndex ?? "start"}:${pageCursor?.id ?? "start"}`;
@@ -414,6 +421,7 @@ export function useArchive(): ArchiveController {
       const next = { ...current };
       delete next.authorId;
       delete next.media;
+      delete next.videoDuration;
       return next;
     });
     setAuthorName(null);
@@ -472,10 +480,25 @@ export function useArchive(): ArchiveController {
 
   /** 按媒体类型筛选：null 取消。GIF 归入"视频"。 */
   const setMediaFilter = useCallback(
-    (media: "image" | "video" | null) => {
+    (media: MediaFilter | null) => {
       const next = { ...filtersRef.current };
       if (media) next.media = media;
       else delete next.media;
+      if (media === "image") delete next.videoDuration;
+      setFilters(next);
+    },
+    [setFilters],
+  );
+
+  const setVideoDuration = useCallback(
+    (duration: VideoDurationFilter | null) => {
+      const next = { ...filtersRef.current };
+      if (duration) {
+        next.videoDuration = duration;
+        if (next.media === "image") delete next.media;
+      } else {
+        delete next.videoDuration;
+      }
       setFilters(next);
     },
     [setFilters],
@@ -677,10 +700,13 @@ export function useArchive(): ArchiveController {
         type: "item:remove",
         category: item.category,
         entityId: removeActionEntityId(item),
+        ownerId: item.ownerId,
       });
       if (!response.ok) throw new Error(response.error);
-      setSelectedId(null);
-      setDetailOpen(false);
+      if (selectedIdRef.current === item.id) {
+        setSelectedId(null);
+        setDetailOpen(false);
+      }
     },
     [],
   );
@@ -698,6 +724,7 @@ export function useArchive(): ArchiveController {
     setAuthorFilter,
     setSearch,
     setMediaFilter,
+    setVideoDuration,
     filtersActive: filtering,
     authorName,
     visibleCount,

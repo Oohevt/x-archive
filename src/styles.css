@@ -1293,10 +1293,7 @@ a:focus-visible {
   }
 }
 
-@media (max-width: 1840px) {
-  /* 顶栏控件变多后（媒体筛选、整理按钮、更长的状态文案），单行要到
-     约 1850 宽才真正放得下。以下宽度改为两行：标题+搜索+视图一行，
-     操作区（含状态）独占一整行，谁都挤不着谁。 */
+@media (max-width: 2060px) {
   .topbar {
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas:
@@ -1427,6 +1424,7 @@ a:focus-visible {
   }
 
   .workspace__body--preview {
+    position: relative;
     display: block;
   }
 
@@ -1437,9 +1435,9 @@ a:focus-visible {
   }
 
   .detail-panel {
-    position: fixed;
+    position: absolute;
     z-index: 50;
-    top: var(--topbar-height);
+    top: 0;
     right: 0;
     bottom: 0;
     width: min(620px, calc(100vw - var(--sidebar-width)));
@@ -1758,7 +1756,6 @@ a:focus-visible {
   }
 }
 
-/* 底部操作栏：三个分类的归档操作都在这里，位置一致，一击生效。 */
 .detail-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1814,6 +1811,31 @@ a:focus-visible {
   color: #f87171;
 }
 
+.remove-action__undo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  width: 100%;
+  margin-top: 10px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.remove-action__undo button {
+  padding: 6px 12px;
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.remove-action__undo button:hover {
+  border-color: currentColor;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .detail-action .is-spinning,
   .metric-strip__like .is-spinning { animation: none; }
@@ -1858,7 +1880,7 @@ a:focus-visible {
   animation: spin 900ms linear infinite;
 }
 
-/* 时间范围筛选。生效时高亮，让"结果为什么变少了"一眼可见。 */
+/* 筛选生效时高亮。 */
 .range-filter {
   position: relative;
 }
@@ -2084,21 +2106,47 @@ a:focus-visible {
   color: var(--text-primary);
 }
 
-/* 窄屏把搜索移到第二行整行铺开：顶栏一行塞不下四组控件，
-   挤压只会让每一组都不好点。 */
+/* 窄屏给搜索和操作区各留一行。 */
 @media (max-width: 1000px) {
+  .topbar__actions {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 640px) {
   .topbar {
-    grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas:
-      "title actions views"
-      "search search search";
-    row-gap: 4px;
-    padding-bottom: 10px;
+      "title title views"
+      "search search search"
+      "actions actions actions";
   }
 
   .topbar .search-box {
     max-width: none;
     margin: 0 14px;
+  }
+
+  .range-filter__menu {
+    right: auto;
+    left: 50%;
+    min-width: max-content;
+    transform: translateX(-50%);
+  }
+}
+
+@media (max-width: 410px) {
+  .topbar__actions {
+    gap: 5px;
+  }
+
+  .range-filter__trigger {
+    width: 42px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .range-filter__trigger svg:last-child {
+    display: none;
   }
 }
 

@@ -12,8 +12,12 @@ import { getVerifiedAuthContext } from "./auth";
 export async function removeArchivedItem(
   category: ArchiveCategory,
   entityId: string,
+  ownerId: string,
 ): Promise<void> {
   const { session, profile } = await getVerifiedAuthContext();
+  if (profile.id !== ownerId) {
+    throw new Error("X 账号已切换，操作已取消。");
+  }
   switch (category) {
     case "bookmark":
       await removeBookmark(session, entityId);

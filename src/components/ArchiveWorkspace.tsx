@@ -18,6 +18,7 @@ export function ArchiveWorkspace({
   setAuthorFilter,
   setSearch,
   setMediaFilter,
+  setVideoDuration,
   filtersActive,
   authorName,
   visibleCount,
@@ -80,6 +81,8 @@ export function ArchiveWorkspace({
           onDateRangeChange={setDateRange}
           mediaFilter={filters.media ?? null}
           onMediaFilterChange={setMediaFilter}
+          videoDuration={filters.videoDuration ?? null}
+          onVideoDurationChange={setVideoDuration}
           onSortOrderChange={setSortOrder}
           onViewModeChange={setViewMode}
         />
@@ -92,6 +95,7 @@ export function ArchiveWorkspace({
           onClearRange={() => setDateRange("all")}
           onClearSearch={() => setSearch("")}
           onClearMedia={() => setMediaFilter(null)}
+          onClearVideoDuration={() => setVideoDuration(null)}
         />
         <div className={`workspace__body workspace__body--${viewMode}`}>
           <ArchiveList

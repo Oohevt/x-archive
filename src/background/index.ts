@@ -91,7 +91,7 @@ async function handleRequest(
         await openApplication();
         return { ok: true, data: undefined };
       case "item:remove":
-        await removeArchivedItem(request.category, request.entityId);
+        await removeArchivedItem(request.category, request.entityId, request.ownerId);
         return { ok: true, data: undefined };
     }
   } catch (error) {

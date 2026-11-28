@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   BarChart3,
   CalendarDays,
@@ -36,53 +36,108 @@ interface DetailPanelProps {
   onFilterByAuthor: (author: { id: string; name: string }) => void;
 }
 
-/**
- * 取消收藏 / 取消关注。一击生效，与互动栏的红心以及 x.com 的行为一致。
- * 请求期间禁用并转为加载态，失败信息就地显示在按钮下方。
- */
+const REMOVE_DELAY_SECONDS = 5;
+
+function useUndoableRemove(
+  item: ArchiveItem,
+  onRemove: DetailPanelProps["onRemove"],
+) {
+  const label = removeActionCopy(item.category).label;
+  const timer = useRef<number | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useLayoutEffect(() => () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+  }, []);
+
+  function undo() {
+    if (timer.current === null) return;
+    window.clearTimeout(timer.current);
+    timer.current = null;
+    setSecondsLeft(null);
+  }
+
+  function schedule() {
+    if (timer.current !== null || sending) return;
+    setError(null);
+    setSecondsLeft(REMOVE_DELAY_SECONDS);
+    const deadline = Date.now() + REMOVE_DELAY_SECONDS * 1_000;
+
+    function tick() {
+      const remaining = deadline - Date.now();
+      if (remaining > 0) {
+        setSecondsLeft(Math.ceil(remaining / 1_000));
+        timer.current = window.setTimeout(tick, Math.min(remaining, 1_000));
+        return;
+      }
+
+      timer.current = null;
+      setSecondsLeft(null);
+      setSending(true);
+      void onRemove(item)
+        .catch((reason: unknown) => {
+          setError(reason instanceof Error ? reason.message : `${label}失败，请重试。`);
+        })
+        .finally(() => setSending(false));
+    }
+
+    timer.current = window.setTimeout(tick, 1_000);
+  }
+
+  return { label, secondsLeft, sending, error, schedule, undo };
+}
+
+function RemoveFeedback({
+  action,
+}: {
+  action: ReturnType<typeof useUndoableRemove>;
+}) {
+  return (
+    <>
+      {action.secondsLeft !== null ? (
+        <div className="remove-action__undo">
+          <span role="status">{action.label}将在 {action.secondsLeft} 秒后提交到 X</span>
+          <button type="button" onClick={action.undo} title={`撤回${action.label}操作`}>
+            撤回
+          </button>
+        </div>
+      ) : null}
+      {action.error ? (
+        <p className="remove-action__error" role="alert">{action.error}</p>
+      ) : null}
+    </>
+  );
+}
+
 function RemoveAction({
   item,
   onRemove,
 }: {
   item: ArchiveItem;
-  onRemove: (item: ArchiveItem) => Promise<void>;
+  onRemove: DetailPanelProps["onRemove"];
 }) {
   const copy = removeActionCopy(item.category);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => setError(null), [item.id]);
+  const action = useUndoableRemove(item, onRemove);
 
   return (
     <>
       <button
         className="detail-action detail-action--remove"
         type="button"
-        disabled={pending}
-        onClick={() => {
-          setPending(true);
-          setError(null);
-          void onRemove(item)
-            .catch((reason: unknown) => {
-              setError(
-                reason instanceof Error ? reason.message : `${copy.label}失败，请重试。`,
-              );
-            })
-            .finally(() => setPending(false));
-        }}
+        disabled={action.sending || action.secondsLeft !== null}
+        onClick={action.schedule}
+        title={`${copy.label}，${REMOVE_DELAY_SECONDS} 秒内可撤回`}
       >
-        {pending ? (
+        {action.sending ? (
           <Loader2 size={20} className="is-spinning" />
         ) : (
           <Trash2 size={20} />
         )}
-        {pending ? copy.pending : copy.label}
+        {action.sending ? copy.pending : copy.label}
       </button>
-      {error ? (
-        <p className="remove-action__error" role="alert">
-          {error}
-        </p>
-      ) : null}
+      <RemoveFeedback action={action} />
     </>
   );
 }
@@ -191,7 +246,7 @@ function VideoTile({ media }: { media: MediaItem }) {
             aria-haspopup="listbox"
             aria-expanded={menuOpen}
             aria-label={`视频画质，当前 ${variants[variantIndex].label}`}
-            title={variants[variantIndex].resolution}
+            title={`切换视频画质 · ${variants[variantIndex].resolution ?? variants[variantIndex].label}`}
             onClick={() => setMenuOpen((previous) => !previous)}
             onKeyDown={(event) => {
               const action = reduceListboxKey(
@@ -280,9 +335,7 @@ function TweetDetail({
   onFilterByAuthor: (author: { id: string; name: string }) => void;
 }) {
   const isLike = post.category === "like";
-  const [unliking, setUnliking] = useState(false);
-  const [unlikeError, setUnlikeError] = useState<string | null>(null);
-  useEffect(() => setUnlikeError(null), [post.id]);
+  const unlike = useUndoableRemove(post, onRemove);
 
   // 互动数是同步那一刻抓下来的快照，之后不会自动变化。
   const metricsTitle = `互动数为 ${formatDate(post.archivedAt)} 同步时的快照`;
@@ -328,29 +381,19 @@ function TweetDetail({
       ) : null}
 
       <div className="metric-strip" aria-label="推文互动数据" title={metricsTitle}>
-        <span><MessageCircle /><i>回复</i><b>{formatCount(post.metrics.replies)}</b></span>
-        <span><Repeat2 /><i>转发</i><b>{formatCount(post.metrics.reposts)}</b></span>
+        <span title={`回复数 · ${metricsTitle}`}><MessageCircle /><i>回复</i><b>{formatCount(post.metrics.replies)}</b></span>
+        <span title={`转发数 · ${metricsTitle}`}><Repeat2 /><i>转发</i><b>{formatCount(post.metrics.reposts)}</b></span>
         {isLike ? (
           <button
             className="metric-strip__like"
             type="button"
-            disabled={unliking}
-            onClick={() => {
-              setUnliking(true);
-              setUnlikeError(null);
-              void onRemove(post)
-                .catch((reason: unknown) => {
-                  setUnlikeError(
-                    reason instanceof Error ? reason.message : "取消点赞失败，请重试。",
-                  );
-                })
-                .finally(() => setUnliking(false));
-            }}
+            disabled={unlike.sending || unlike.secondsLeft !== null}
+            onClick={unlike.schedule}
             aria-pressed
             aria-label="取消点赞"
-            title="你赞过这条推文，点击取消点赞"
+            title={`取消点赞，${REMOVE_DELAY_SECONDS} 秒内可撤回`}
           >
-            {unliking ? (
+            {unlike.sending ? (
               <Loader2 className="is-spinning" />
             ) : (
               <Heart fill="currentColor" />
@@ -359,9 +402,9 @@ function TweetDetail({
             <b>{formatCount(post.metrics.likes)}</b>
           </button>
         ) : (
-          <span><Heart /><i>点赞</i><b>{formatCount(post.metrics.likes)}</b></span>
+          <span title={`点赞数 · ${metricsTitle}`}><Heart /><i>点赞</i><b>{formatCount(post.metrics.likes)}</b></span>
         )}
-        <span><BarChart3 /><i>浏览</i><b>{formatCount(post.metrics.views)}</b></span>
+        <span title={`浏览量 · ${metricsTitle}`}><BarChart3 /><i>浏览</i><b>{formatCount(post.metrics.views)}</b></span>
       </div>
 
       <div className="detail-actions">
@@ -370,17 +413,14 @@ function TweetDetail({
           href={`https://x.com/${encodeURIComponent(post.authorHandle)}/status/${encodeURIComponent(post.tweetId)}`}
           target="_blank"
           rel="noreferrer"
+          title="在新标签页打开 X 原页面"
         >
           <ExternalLink size={20} />
           在 X 中打开
         </a>
         {isLike ? null : <RemoveAction item={post} onRemove={onRemove} />}
       </div>
-      {unlikeError ? (
-        <p className="remove-action__error" role="alert">
-          {unlikeError}
-        </p>
-      ) : null}
+      {isLike ? <RemoveFeedback action={unlike} /> : null}
     </article>
   );
 }
@@ -443,6 +483,7 @@ function UserDetail({
           href={`https://x.com/${encodeURIComponent(user.handle)}`}
           target="_blank"
           rel="noreferrer"
+          title="在新标签页打开 X 原页面"
         >
           <ExternalLink size={20} />
           在 X 中打开
@@ -533,14 +574,16 @@ export function DetailPanel({
         type="button"
         onClick={onClose}
         aria-label="关闭预览"
+        title="关闭预览"
       >
         <X size={22} />
       </button>
       {item ? (
         isArchivedUser(item) ? (
-          <UserDetail user={item} onRemove={onRemove} />
+          <UserDetail key={`${item.id}:${open}`} user={item} onRemove={onRemove} />
         ) : (
           <TweetDetail
+            key={`${item.id}:${open}`}
             post={item}
             onRemove={onRemove}
             onFilterByAuthor={onFilterByAuthor}
