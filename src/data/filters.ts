@@ -26,8 +26,8 @@ export const VIDEO_DURATION_RANGES = {
   under30s: { label: "不到 30 秒", from: 0, to: 30_000 },
   from30s: { label: "30 秒至不到 1 分钟", from: 30_000, to: 60_000 },
   from1m: { label: "1 分钟至不到 3 分钟", from: 60_000, to: 180_000 },
-  from3m: { label: "3 分钟及以上", from: 180_000, to: Infinity },
-  from5m: { label: "5 分钟及以上", from: 300_000, to: Infinity },
+  from3m: { label: "3 分钟至不到 5 分钟", from: 180_000, to: 300_000 },
+  from5m: { label: "5 分钟至不到 10 分钟", from: 300_000, to: 600_000 },
   from10m: { label: "10 分钟及以上", from: 600_000, to: Infinity },
 } as const;
 

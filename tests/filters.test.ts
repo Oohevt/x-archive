@@ -263,8 +263,8 @@ describe("视频时长筛选", () => {
     ["under30s", 1, 29_999, 30_000],
     ["from30s", 30_000, 59_999, 60_000],
     ["from1m", 60_000, 179_999, 180_000],
-    ["from3m", 180_000, 300_000, Infinity],
-    ["from5m", 300_000, 600_000, Infinity],
+    ["from3m", 180_000, 299_999, 300_000],
+    ["from5m", 300_000, 599_999, 600_000],
     ["from10m", 600_000, 900_000, Infinity],
   ] as const)("按毫秒区分 %s 的边界", (videoDuration, from, last, excluded) => {
     const match = compileFilters({ videoDuration })!;
